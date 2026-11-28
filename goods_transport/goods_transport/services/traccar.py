@@ -281,12 +281,11 @@ def last_position(driver: str):
 	_assert_driver_access(doc.name, employee.company)
 	active = frappe.db.get_value(
 		"Transport Trip", {"driver": doc.name, "company": employee.company, "docstatus": 1, "status": ["in", list(ACTIVE_STATUSES)]},
-		["name", "departure_time", "planned_departure_at"], as_dict=True,
+		["name", "departure_time"], as_dict=True,
 	)
 	if not active or not doc.traccar_device_id:
 		return {"active": False}
-	window_start = active.departure_time or active.planned_departure_at
-	start = _utc_datetime(window_start)
+	start = _utc_datetime(active.departure_time)
 	end = _utc_datetime(now_datetime())
 	if not start or start > end:
 		return {"active": True, "trip": active.name, "position": None}

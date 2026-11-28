@@ -1,7 +1,7 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import flt
+from frappe.utils import flt, now_datetime
 
 from goods_transport.goods_transport.services.cargo_measurements import assigned_measurements
 from goods_transport.goods_transport.services.fleet_availability import reservation_window, validate_assignment
@@ -31,6 +31,16 @@ TRIP_STATUS_ORDER = [
 	"Settled",
 	"Closed",
 ]
+
+
+ACTUAL_TIME_FIELDS = {
+	"At Loading Point": "reporting_time",
+	"Loaded": "loading_time",
+	"In Transit": "departure_time",
+	"Arrived": "arrival_time",
+	"Unloading": "unloading_time",
+	"Delivered": "completion_time",
+}
 
 
 class TransportTrip(Document):
@@ -230,7 +240,11 @@ def _advance_status(doc, to_status):
 		doc.validate_closure()
 	if to_status == "Delivered":
 		doc.validate_delivery()
-	doc.db_set("status", to_status)
+	updates = {"status": to_status}
+	time_field = ACTUAL_TIME_FIELDS.get(to_status)
+	if time_field and not doc.get(time_field):
+		updates[time_field] = now_datetime()
+	doc.db_set(updates)
 	record_uninspected_readings(doc)
 	if to_status == "Delivered":
 		doc.refresh_orders()

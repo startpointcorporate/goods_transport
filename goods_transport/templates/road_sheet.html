@@ -63,7 +63,7 @@ nav a { display: inline-block; padding: 2mm 4mm; border: 1px solid #194c6b; bord
 <table>
 <tr><th>{{ "Chauffeur" if fr else "Driver" }}</th><td>{{ (trip.driver_name or trip.driver or "—") | e }}</td>
 <th>{{ "Camion / immatriculation" if fr else "Truck / registration" }}</th><td>{{ trip.vehicle | e }}{% if trip.vehicle_license_plate and trip.vehicle_license_plate != trip.vehicle %} / {{ trip.vehicle_license_plate | e }}{% endif %}</td></tr>
-<tr><th>{{ "Départ prévu" if fr else "Scheduled departure" }}</th><td>{{ date(trip.departure_time, true) }}</td>
+<tr><th>{{ "Départ prévu" if fr else "Scheduled departure" }}</th><td>{{ date(trip.planned_departure_at, true) }}</td>
 <th>{{ "Trajet" if fr else "Route" }}</th><td>{{ trip.origin | e }} → {{ trip.destination | e }}</td></tr>
 <tr><th>{{ "Distance totale" if fr else "Total distance" }}</th><td>{{ number(route.distance / 1000) }} km</td>
 <th>{{ "Durée estimée" if fr else "Estimated duration" }}</th><td>{% if route.duration is not none %}{{ (route.duration / 60) | round | int }} min{% else %}{{ unavailable }}{% endif %}</td></tr>

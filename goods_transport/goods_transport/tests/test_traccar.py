@@ -160,7 +160,7 @@ class TestTraccar(TestCase):
 		with (
 			patch.object(traccar, "_driver_context", return_value=(driver, employee)),
 			patch.object(traccar, "_assert_driver_access"),
-			patch.object(traccar.frappe.db, "get_value", return_value=frappe._dict(name="TRIP-1", departure_time=None, planned_departure_at="2026-01-01T10:00:00")),
+			patch.object(traccar.frappe.db, "get_value", return_value=frappe._dict(name="TRIP-1", departure_time="2026-01-01T10:00:00")),
 			patch.object(traccar, "now_datetime", return_value=datetime.fromisoformat("2026-01-01T11:00:00")),
 			patch.object(traccar, "get_system_timezone", return_value="Europe/Paris"),
 			patch.object(traccar, "_request", return_value=[]) as request,
@@ -168,3 +168,19 @@ class TestTraccar(TestCase):
 			result = traccar.last_position("DRV-1")
 		self.assertIsNone(result["position"])
 		self.assertIn("deviceId=42&from=2026-01-01T09%3A00%3A00Z&to=2026-01-01T10%3A00%3A00Z", request.call_args.args[1])
+
+
+	def test_last_position_does_not_use_planned_departure_as_a_real_departure(self):
+		driver = frappe._dict(name="DRV-1", traccar_device_id="42")
+		employee = frappe._dict(company="Client A")
+		active = frappe._dict(name="TRIP-1", departure_time=None, planned_departure_at="2026-01-01T10:00:00")
+		with (
+			patch.object(traccar, "_driver_context", return_value=(driver, employee)),
+			patch.object(traccar, "_assert_driver_access"),
+			patch.object(traccar.frappe.db, "get_value", return_value=active),
+			patch.object(traccar, "now_datetime", return_value=datetime(2026, 1, 1, 11)),
+			patch.object(traccar, "get_system_timezone", return_value="Africa/Brazzaville"),
+			patch.object(traccar, "_request") as request,
+		):
+			self.assertEqual(traccar.last_position("DRV-1"), {"active": True, "trip": "TRIP-1", "position": None})
+		request.assert_not_called()
