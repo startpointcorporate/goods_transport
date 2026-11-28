@@ -3,7 +3,10 @@
 ## GPS Traccar pendant la mission
 
 Configurer côté serveur `goods_transport_traccar_url`, `goods_transport_traccar_user` et
-`goods_transport_traccar_password`. Les secrets restent dans Frappe. Un appareil `person`
+`goods_transport_traccar_password` pour l'API REST, ainsi que l'URL interne distincte
+`goods_transport_traccar_osmand_url` pour l'ingestion (port 5055 par défaut si omis).
+Cette URL doit être joignable depuis Frappe; cette modification ne l'expose pas publiquement.
+Les identifiants REST ne sont jamais transmis au service OsmAnd. Les secrets restent dans Frappe. Un appareil `person`
 est provisionné automatiquement pour chaque Driver actif relié à un Employee actif dont
 l’utilisateur possède le rôle Fleet Driver. Son identifiant est `<société>:<Driver>` et ses
 attributs portent `tenant_id`, `driver_id` et `source=smartphone`.

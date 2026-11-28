@@ -4,9 +4,10 @@ import hashlib
 import hmac
 import json
 import re
+import requests
 from base64 import urlsafe_b64decode, urlsafe_b64encode
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit, urlunsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import frappe
@@ -17,6 +18,8 @@ from frappe.utils import get_datetime, get_system_timezone, now_datetime
 
 ACTIVE_STATUSES = {"In Transit", "Arrived", "Unloading"}
 DEFAULT_AUTHORIZATION_SECONDS = 300
+DEFAULT_OSMAND_PORT = 5055
+DEFAULT_OSMAND_TIMEOUT = 10
 
 
 def _site_timezone():
@@ -73,6 +76,39 @@ def _config():
 	if not url or not user or not password:
 		frappe.throw(_("Traccar integration is not configured."))
 	return url, {"auth": (user, password)}
+
+
+def _osmand_config():
+	"""Return the dedicated OsmAnd endpoint without REST credentials."""
+	value = (frappe.conf.get("goods_transport_traccar_osmand_url") or "").rstrip("/")
+	try:
+		parsed = urlsplit(value)
+		if parsed.scheme not in {"http", "https"} or not parsed.hostname or parsed.username or parsed.password:
+			raise ValueError
+		port = parsed.port or DEFAULT_OSMAND_PORT
+		host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+		url = urlunsplit((parsed.scheme, f"{host}:{port}", parsed.path or "", "", ""))
+	except (TypeError, ValueError):
+		frappe.throw(_("The Traccar OsmAnd ingestion URL is invalid or missing."))
+	try:
+		timeout = max(1, min(int(frappe.conf.get("goods_transport_traccar_osmand_timeout") or DEFAULT_OSMAND_TIMEOUT), 60))
+	except (TypeError, ValueError):
+		timeout = DEFAULT_OSMAND_TIMEOUT
+	return url, timeout
+
+
+def _send_osmand_position(params):
+	url, timeout = _osmand_config()
+	try:
+		response = requests.get(url + "/?" + urlencode(params), timeout=timeout, allow_redirects=False)
+	except requests.RequestException:
+		frappe.local.response["http_status_code"] = 502
+		frappe.throw(_("Traccar OsmAnd ingestion is temporarily unavailable."))
+	content_type = response.headers.get("Content-Type", "").lower()
+	body = response.content.lstrip().lower()
+	if response.status_code != 200 or "text/html" in content_type or body.startswith((b"<!doctype html", b"<html")):
+		frappe.local.response["http_status_code"] = 502
+		frappe.throw(_("Traccar OsmAnd ingestion returned an invalid response."))
 
 
 def _request(method, path, data=None):
@@ -224,8 +260,7 @@ def ingest_position(trip: str, latitude, longitude, authorization: str, accuracy
 	for key, value in (("accuracy", accuracy), ("altitude", altitude), ("speed", speed)):
 		if value is not None:
 			params[key] = value
-	url, kwargs = _config()
-	make_get_request(url + "/?" + urlencode({k: v for k, v in params.items() if v not in (None, "")}), **kwargs)
+	_send_osmand_position({k: v for k, v in params.items() if v not in (None, "")})
 	return {"accepted": True}
 
 

@@ -13,6 +13,10 @@ test("GPS client and Python service share the Traccar ingestion contract", () =>
 	assert.match(gpsSource, /authorization: authorization\.token/)
 	assert.match(pythonSource, /issued <= captured <= expires/)
 	assert.match(pythonSource, /_utc_datetime\(captured_at, external=True\)/)
+	assert.match(pythonSource, /goods_transport_traccar_osmand_url/)
+	assert.match(pythonSource, /allow_redirects=False/)
+	assert.match(pythonSource, /_send_osmand_position\(/)
+	assert.doesNotMatch(pythonSource, /requests\.get\([^\n]+auth=/)
 })
 
 test("GPS collection expires offline and renews only from a server mission response", () => {

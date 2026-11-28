@@ -80,11 +80,49 @@ class TestTraccar(TestCase):
 			patch.object(traccar, "_decode_authorization", return_value=payload),
 			patch.object(traccar, "_driver_context", return_value=(driver, frappe._dict(company="Client A"))),
 			patch.object(traccar.frappe.session, "user", "driver@example.com"),
-			patch.object(traccar, "_config", return_value=("https://traccar.example", {})),
-			patch.object(traccar, "make_get_request") as request,
+			patch.object(traccar, "_send_osmand_position") as request,
 		):
 			self.assertEqual(traccar.ingest_position("TRIP-1", 1, 2, "token", captured_at="2026-11-29T12:00:01.000Z"), {"accepted": True})
-		self.assertIn("timestamp=2026-11-29T12%3A00%3A01Z", request.call_args.args[0])
+		self.assertEqual(request.call_args.args[0]["timestamp"], "2026-11-29T12:00:01Z")
+
+	def test_osmand_configuration_is_separate_and_defaults_to_5055(self):
+		with patch.object(traccar.frappe, "conf", {"goods_transport_traccar_osmand_url": "http://traccar.internal"}):
+			self.assertEqual(traccar._osmand_config(), ("http://traccar.internal:5055", 10))
+
+	def test_osmand_accepts_empty_success_without_rest_credentials(self):
+		response = Mock(status_code=200, headers={"Content-Type": "text/plain"}, content=b"")
+		with (
+			patch.object(traccar, "_osmand_config", return_value=("http://traccar.internal:5055", 7)),
+			patch.object(traccar.requests, "get", return_value=response) as request,
+		):
+			traccar._send_osmand_position({"id": "tenant:driver", "lat": 1, "lon": 2})
+		request.assert_called_once_with(
+			"http://traccar.internal:5055/?id=tenant%3Adriver&lat=1&lon=2", timeout=7, allow_redirects=False,
+		)
+		self.assertNotIn("auth", request.call_args.kwargs)
+
+	def test_osmand_accepts_non_html_command_response(self):
+		response = Mock(status_code=200, headers={"Content-Type": "text/plain"}, content=b"queued-command")
+		with (
+			patch.object(traccar, "_osmand_config", return_value=("http://traccar.internal:5055", 7)),
+			patch.object(traccar.requests, "get", return_value=response),
+		):
+			traccar._send_osmand_position({"id": "driver"})
+
+	def test_osmand_rejects_html_redirect_http_and_network_failures_as_recoverable(self):
+		responses = (
+			Mock(status_code=200, headers={"Content-Type": "text/html"}, content=b"<!doctype html>"),
+			Mock(status_code=302, headers={"Location": "https://login.example"}, content=b""),
+			Mock(status_code=500, headers={}, content=b""),
+		)
+		with patch.object(traccar, "_osmand_config", return_value=("http://traccar.internal:5055", 7)):
+			for response in responses:
+				with patch.object(traccar.requests, "get", return_value=response), self.assertRaises(Exception):
+					traccar._send_osmand_position({"id": "driver"})
+				self.assertEqual(traccar.frappe.local.response.get("http_status_code"), 502)
+			with patch.object(traccar.requests, "get", side_effect=traccar.requests.ConnectionError), self.assertRaises(Exception):
+				traccar._send_osmand_position({"id": "driver"})
+			self.assertEqual(traccar.frappe.local.response.get("http_status_code"), 502)
 
 	def test_time_normalization_uses_site_timezone_and_external_offsets(self):
 		with patch.object(traccar, "get_system_timezone", return_value="Europe/Paris"):
