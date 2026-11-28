@@ -9,8 +9,13 @@ l’utilisateur possède le rôle Fleet Driver. Son identifiant est `<société>
 attributs portent `tenant_id`, `driver_id` et `source=smartphone`.
 
 La PWA demande la géolocalisation uniquement aux statuts `In Transit`, `Arrived` et
-`Unloading`. Elle s’arrête aux autres statuts. Les positions hors ligne sont chiffrées avec
-le coffre Fleet et ne sont rejouées que si la même mission est encore active. Le navigateur
+`Unloading`, avec une autorisation serveur courte configurable par
+`goods_transport_gps_authorization_seconds` (300 secondes par défaut, bornée entre 60 et
+3600 secondes). Elle ne peut renouveler cette autorisation qu'en ligne et s'arrête à son
+expiration, même si le téléphone reste hors ligne. Les positions hors ligne sont chiffrées
+avec le coffre Fleet; le serveur n'accepte que celles capturées pendant la fenêtre signée et
+si la mission est toujours active. Une clôture distante ne peut pas être connue
+instantanément par un téléphone hors réseau; la durée du bail borne ce délai. Le navigateur
 peut suspendre la PWA en arrière-plan : le suivi écran verrouillé n’est donc pas garanti.
 
 Sur une copie de build jetable de HRMS 16.53.2, appliquer l’intégration avant de compiler le frontend.

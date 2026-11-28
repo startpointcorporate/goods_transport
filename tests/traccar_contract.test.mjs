@@ -10,4 +10,17 @@ test("GPS client and Python service share the Traccar ingestion contract", () =>
 	assert.match(apiSource, /goods_transport\.goods_transport\.services\.traccar\./)
 	assert.match(gpsSource, /postTraccarData\("ingest_position", value\)/)
 	assert.match(pythonSource, /@frappe\.whitelist\(methods=\["POST"\]\)\s+def ingest_position\(/)
+	assert.match(gpsSource, /authorization: authorization\.token/)
+	assert.match(pythonSource, /get_datetime\(payload\.get\("issued_at"\)\) <= captured <= get_datetime\(payload\.get\("expires_at"\)\)/)
+})
+
+test("GPS collection expires offline and renews only from a server mission response", () => {
+	assert.match(gpsSource, /authorizationExpired\(authorization\)/)
+	assert.match(gpsSource, /setTimeout\(stopFleetGps, delay\)/)
+	assert.match(gpsSource, /authorization\?\.token === currentAuthorization/)
+})
+
+test("Traccar position lookup is device and mission-window bounded", () => {
+	assert.match(pythonSource, /query = \{"deviceId": doc\.traccar_device_id, "from": start\.isoformat\(\), "to": end\.isoformat\(\)\}/)
+	assert.match(pythonSource, /str\(row\.get\("deviceId"\)\) == str\(doc\.traccar_device_id\)/)
 })

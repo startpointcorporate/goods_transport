@@ -126,7 +126,7 @@ import { purgeFleetSnapshot, readFleetSnapshot, saveFleetSnapshot } from "./offl
 import { nextStep, primaryMission } from "./missionFlow.mjs"
 import { discardFleetOperation, enqueueFleetOperation, outboxChangeKey, readFleetOutbox, retryFleetOperation, syncFleetOutbox } from "./fleetOutbox"
 import { getFleetData } from "./fleetApi"
-import { flushFleetGps, gpsActiveStatuses, stopFleetGps, syncFleetGps } from "./fleetGps"
+import { authorizationExpired, flushFleetGps, gpsActiveStatuses, stopFleetGps, syncFleetGps } from "./fleetGps"
 import { fleetVaultUnlocked, unlockFleetVault, vaultSessionKey } from "./fleetVault"
 import FleetInspection from "./FleetInspection.vue"
 import FleetOperations from "./FleetOperations.vue"
@@ -289,7 +289,7 @@ function recordEvent(event) {
 }
 
 const trips = ref([])
-const gpsTracking = computed(() => trips.value.some(trip => gpsActiveStatuses.has(trip.status)))
+const gpsTracking = computed(() => trips.value.some(trip => gpsActiveStatuses.has(trip.status) && !authorizationExpired(trip.gps_authorization)))
 const selected = ref(null)
 const loading = ref(true)
 const lastSync = ref("")
@@ -406,6 +406,8 @@ onMounted(() => {
 	window.addEventListener("focus", reconnect)
 	retryTimer = window.setInterval(() => {
 		if (navigator.onLine && !offlineShell && outbox.value.some(entry => entry.status === "pending")) void syncOutbox()
+		else if (navigator.onLine && !offlineShell && trips.value.some(trip => gpsActiveStatuses.has(trip.status)
+			&& Date.parse(trip.gps_authorization?.expires_at || "") - Date.now() < 90000)) void refresh()
 	}, 15000)
 	void refresh().then(() => loadOutbox().catch(() => {})).then(() => {
 		if (!offline.value && outbox.value.some(entry => entry.status === "pending")) return syncOutbox()

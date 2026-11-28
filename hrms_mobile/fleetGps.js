@@ -7,6 +7,8 @@ const databaseName = "goods-transport-fleet-gps-v1"
 const purpose = "goods-transport:fleet-gps:v1"
 let watchId = null
 let currentTrip = null
+let currentAuthorization = null
+let authorizationTimer = null
 
 function store(mode = "readonly") {
 	return new Promise((resolve, reject) => {
@@ -35,11 +37,11 @@ async function change(action, value) {
 	})
 }
 
-async function capture(position, trip) {
-	if (!fleetVaultUnlocked() || trip !== currentTrip) return
+async function capture(position, trip, authorization) {
+	if (!fleetVaultUnlocked() || trip !== currentTrip || authorizationExpired(authorization)) return stopFleetGps()
 	const value = { trip, latitude: position.coords.latitude, longitude: position.coords.longitude,
 		accuracy: position.coords.accuracy, altitude: position.coords.altitude, speed: position.coords.speed,
-		captured_at: new Date(position.timestamp).toISOString() }
+		captured_at: new Date(position.timestamp).toISOString(), authorization: authorization.token }
 	const key = await fleetStorageIndex([trip, value.captured_at, value.latitude, value.longitude])
 	await change("put", { key, ...(await sealFleetData(value, purpose)) })
 	if (navigator.onLine) void flushFleetGps(new Set([trip]))
@@ -63,19 +65,31 @@ export async function flushFleetGps(activeTrips = null) {
 	}
 }
 
+export function authorizationExpired(authorization, now = Date.now()) {
+	const expiry = Date.parse(authorization?.expires_at || "")
+	return !authorization?.token || !Number.isFinite(expiry) || expiry <= now
+}
+
 export function syncFleetGps(trips) {
-	const next = trips.find(trip => gpsActiveStatuses.has(trip.status))?.name || null
-	if (next === currentTrip) return
-	if (watchId !== null) navigator.geolocation.clearWatch(watchId)
-	watchId = null
+	const mission = trips.find(trip => gpsActiveStatuses.has(trip.status) && !authorizationExpired(trip.gps_authorization))
+	const next = mission?.name || null
+	const authorization = mission?.gps_authorization
+	if (next === currentTrip && authorization?.token === currentAuthorization) return
+	stopFleetGps()
 	currentTrip = next
+	currentAuthorization = authorization?.token || null
 	if (!next || !navigator.geolocation || !fleetVaultUnlocked()) return
-	watchId = navigator.geolocation.watchPosition(position => void capture(position, next), () => {},
+	const delay = Math.max(0, Date.parse(authorization.expires_at) - Date.now())
+	authorizationTimer = window.setTimeout(stopFleetGps, delay)
+	watchId = navigator.geolocation.watchPosition(position => void capture(position, next, authorization), () => {},
 		{ enableHighAccuracy: true, maximumAge: 15000, timeout: 30000 })
 }
 
 export function stopFleetGps() {
 	if (watchId !== null) navigator.geolocation.clearWatch(watchId)
+	if (authorizationTimer !== null) window.clearTimeout(authorizationTimer)
 	watchId = null
+	authorizationTimer = null
 	currentTrip = null
+	currentAuthorization = null
 }
