@@ -11,7 +11,8 @@ test("GPS client and Python service share the Traccar ingestion contract", () =>
 	assert.match(gpsSource, /postTraccarData\("ingest_position", value\)/)
 	assert.match(pythonSource, /@frappe\.whitelist\(methods=\["POST"\]\)\s+def ingest_position\(/)
 	assert.match(gpsSource, /authorization: authorization\.token/)
-	assert.match(pythonSource, /get_datetime\(payload\.get\("issued_at"\)\) <= captured <= get_datetime\(payload\.get\("expires_at"\)\)/)
+	assert.match(pythonSource, /issued <= captured <= expires/)
+	assert.match(pythonSource, /_utc_datetime\(captured_at, external=True\)/)
 })
 
 test("GPS collection expires offline and renews only from a server mission response", () => {
@@ -21,6 +22,7 @@ test("GPS collection expires offline and renews only from a server mission respo
 })
 
 test("Traccar position lookup is device and mission-window bounded", () => {
-	assert.match(pythonSource, /query = \{"deviceId": doc\.traccar_device_id, "from": start\.isoformat\(\), "to": end\.isoformat\(\)\}/)
+	assert.match(pythonSource, /query = \{"deviceId": doc\.traccar_device_id, "from": _utc_iso\(start\), "to": _utc_iso\(end\)\}/)
+	assert.match(pythonSource, /_utc_datetime\(row\.get\("fixTime"\), external=True\)/)
 	assert.match(pythonSource, /str\(row\.get\("deviceId"\)\) == str\(doc\.traccar_device_id\)/)
 })

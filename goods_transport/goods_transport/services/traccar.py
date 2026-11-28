@@ -5,17 +5,59 @@ import hmac
 import json
 import re
 from base64 import urlsafe_b64decode, urlsafe_b64encode
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import frappe
 from frappe import _
 from frappe.integrations.utils import make_get_request, make_post_request
 from frappe.permissions import get_user_permissions
-from frappe.utils import get_datetime, now_datetime
+from frappe.utils import get_datetime, get_system_timezone, now_datetime
 
 ACTIVE_STATUSES = {"In Transit", "Arrived", "Unloading"}
 DEFAULT_AUTHORIZATION_SECONDS = 300
+
+
+def _site_timezone():
+	"""Return the IANA timezone Frappe uses for naive database datetimes."""
+	name = get_system_timezone()
+	try:
+		return ZoneInfo(name)
+	except (TypeError, ZoneInfoNotFoundError):
+		frappe.throw(_("The site timezone is invalid."))
+
+
+def _utc_datetime(value, *, external=False):
+	"""Normalize a Frappe or external timestamp to an aware UTC datetime.
+
+	Frappe database datetimes are naive and represent wall time in the site's
+	timezone. External timestamps must carry an explicit offset. During a DST
+	fold, Frappe cannot retain the fold bit, so the first occurrence (fold=0) is
+	used consistently; nonexistent local wall times are rejected.
+	"""
+	if value in (None, ""):
+		return None
+	try:
+		parsed = value if isinstance(value, datetime) else get_datetime(value)
+	except (TypeError, ValueError, OverflowError):
+		return None
+	if parsed.tzinfo is not None:
+		return parsed.astimezone(timezone.utc)
+	if external:
+		return None
+	zone = _site_timezone()
+	local = parsed.replace(tzinfo=zone, fold=0)
+	# A nonexistent local time is changed by a UTC round trip. Ambiguous times
+	# round-trip unchanged and intentionally retain the documented first fold.
+	if local.astimezone(timezone.utc).astimezone(zone).replace(tzinfo=None) != parsed:
+		return None
+	return local.astimezone(timezone.utc)
+
+
+def _utc_iso(value, *, external=False):
+	parsed = _utc_datetime(value, external=external)
+	return parsed.isoformat().replace("+00:00", "Z") if parsed else None
 
 
 def _configured():
@@ -149,9 +191,9 @@ def _decode_authorization(token):
 
 
 def gps_authorization(trip, driver):
-	issued = now_datetime().replace(microsecond=0)
+	issued = _utc_datetime(now_datetime()).replace(microsecond=0)
 	expires = issued + timedelta(seconds=_authorization_seconds())
-	payload = {"trip": trip, "driver": driver, "user": frappe.session.user, "issued_at": issued.isoformat(), "expires_at": expires.isoformat()}
+	payload = {"trip": trip, "driver": driver, "user": frappe.session.user, "issued_at": _utc_iso(issued), "expires_at": _utc_iso(expires)}
 	return {"token": _encode_authorization(payload), "expires_at": payload["expires_at"]}
 
 
@@ -163,11 +205,13 @@ def ingest_position(trip: str, latitude, longitude, authorization: str, accuracy
 	if doc.status not in ACTIVE_STATUSES:
 		frappe.throw(_("GPS collection is only allowed during an active mission."), frappe.PermissionError)
 	payload = _decode_authorization(authorization)
-	captured = get_datetime(captured_at) if captured_at else None
+	captured = _utc_datetime(captured_at, external=True)
+	issued = _utc_datetime(payload.get("issued_at"), external=True)
+	expires = _utc_datetime(payload.get("expires_at"), external=True)
 	if (
 		payload.get("trip") != doc.name or payload.get("driver") != doc.driver
 		or payload.get("user") != frappe.session.user or captured is None
-		or not get_datetime(payload.get("issued_at")) <= captured <= get_datetime(payload.get("expires_at"))
+		or issued is None or expires is None or not issued <= captured <= expires
 	):
 		frappe.throw(_("The GPS position is outside its authorized collection window."), frappe.PermissionError)
 	context = _driver_context(doc.driver)
@@ -176,7 +220,7 @@ def ingest_position(trip: str, latitude, longitude, authorization: str, accuracy
 	lat, lon = float(latitude), float(longitude)
 	if not (-90 <= lat <= 90 and -180 <= lon <= 180):
 		frappe.throw(_("Invalid GPS coordinates."))
-	params = {"id": context[0].traccar_unique_id, "lat": lat, "lon": lon, "timestamp": captured_at}
+	params = {"id": context[0].traccar_unique_id, "lat": lat, "lon": lon, "timestamp": _utc_iso(captured)}
 	for key, value in (("accuracy", accuracy), ("altitude", altitude), ("speed", speed)):
 		if value is not None:
 			params[key] = value
@@ -207,14 +251,18 @@ def last_position(driver: str):
 	if not active or not doc.traccar_device_id:
 		return {"active": False}
 	window_start = active.departure_time or active.planned_departure_at
-	start = get_datetime(window_start) if window_start else None
-	end = now_datetime()
+	start = _utc_datetime(window_start)
+	end = _utc_datetime(now_datetime())
 	if not start or start > end:
 		return {"active": True, "trip": active.name, "position": None}
-	query = {"deviceId": doc.traccar_device_id, "from": start.isoformat(), "to": end.isoformat()}
+	query = {"deviceId": doc.traccar_device_id, "from": _utc_iso(start), "to": _utc_iso(end)}
 	rows = _request("GET", "/api/positions?" + urlencode(query)) or []
-	rows = [row for row in rows if str(row.get("deviceId")) == str(doc.traccar_device_id) and row.get("fixTime") and start <= get_datetime(row["fixTime"]) <= end]
-	if not rows:
+	valid_rows = []
+	for row in rows:
+		fixed = _utc_datetime(row.get("fixTime"), external=True)
+		if str(row.get("deviceId")) == str(doc.traccar_device_id) and fixed and start <= fixed <= end:
+			valid_rows.append((fixed, row))
+	if not valid_rows:
 		return {"active": True, "trip": active.name, "position": None}
-	position = max(rows, key=lambda row: get_datetime(row["fixTime"]))
+	position = max(valid_rows, key=lambda item: item[0])[1]
 	return {"active": True, "trip": active.name, "position": {key: position.get(key) for key in ("latitude", "longitude", "fixTime", "accuracy", "speed")}}
