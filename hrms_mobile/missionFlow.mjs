@@ -27,3 +27,4 @@ export function primaryMission(trips) {
 		(left.planned_departure_at || left.trip_date || "").localeCompare(right.planned_departure_at || right.trip_date || ""),
 	)[0] || null
 }
+export const gpsActiveStatuses = new Set(["In Transit", "Arrived", "Unloading"])

@@ -1,5 +1,18 @@
 # Fleet Driver dans Frappe HR Mobile
 
+## GPS Traccar pendant la mission
+
+Configurer côté serveur `goods_transport_traccar_url`, `goods_transport_traccar_user` et
+`goods_transport_traccar_password`. Les secrets restent dans Frappe. Un appareil `person`
+est provisionné automatiquement pour chaque Driver actif relié à un Employee actif dont
+l’utilisateur possède le rôle Fleet Driver. Son identifiant est `<société>:<Driver>` et ses
+attributs portent `tenant_id`, `driver_id` et `source=smartphone`.
+
+La PWA demande la géolocalisation uniquement aux statuts `In Transit`, `Arrived` et
+`Unloading`. Elle s’arrête aux autres statuts. Les positions hors ligne sont chiffrées avec
+le coffre Fleet et ne sont rejouées que si la même mission est encore active. Le navigateur
+peut suspendre la PWA en arrière-plan : le suivi écran verrouillé n’est donc pas garanti.
+
 Sur une copie de build jetable de HRMS 16.53.2, appliquer l’intégration avant de compiler le frontend.
 
 ```sh

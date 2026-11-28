@@ -10,6 +10,7 @@ from goods_transport.setup.install_custom_fields import install_transport_custom
 from goods_transport.setup.install_dashboard import install_transport_dashboard
 from goods_transport.setup.install_fleet_maintenance_fields import execute as install_fleet_maintenance_fields
 from goods_transport.setup.install_trip_inspection_fields import execute as install_trip_inspection_fields
+from goods_transport.setup.install_traccar_fields import execute as install_traccar_fields
 from goods_transport.setup.install_fuel_fields import execute as install_fuel_fields
 from goods_transport.setup.install_fleet_driver import execute as install_fleet_driver
 from goods_transport.setup.install_masters import install_transport_masters
@@ -32,6 +33,7 @@ def after_install():
 	install_fuel_fields()
 	install_fleet_maintenance_fields()
 	install_trip_inspection_fields()
+	install_traccar_fields()
 	install_all_print_formats()
 	install_transport_accounting_dimensions()
 	install_transport_dashboard()

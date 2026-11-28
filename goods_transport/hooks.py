@@ -43,6 +43,7 @@ permission_query_conditions = {
 }
 
 doc_events = {
+	"Driver": {"on_update": "goods_transport.goods_transport.services.traccar.schedule_driver_provisioning"},
 	"File": {
 		"before_insert": inspection_service + ".protect_file",
 		"before_validate": inspection_service + ".protect_file",
@@ -75,6 +76,7 @@ doc_events = {
 		# is assigned via the desk. Guarded to only run once per user and
 		# never for admins — see auto_block_non_transport_modules for rules.
 		"validate": "goods_transport.setup.install_transport_user.auto_block_non_transport_modules",
+		"on_update": "goods_transport.goods_transport.services.traccar.schedule_user_provisioning",
 	},
 }
 

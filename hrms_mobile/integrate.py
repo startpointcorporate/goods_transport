@@ -104,7 +104,7 @@ def integrate(hrms):
 
 	fleet = source / "fleet_driver"
 	fleet.mkdir(exist_ok=True)
-	for asset in ("FleetLink.vue", "FleetMissions.vue", "missionFlow.mjs", "fleetOutbox.js", "fleetVault.js", "fleetApi.js", "offline.js", "FleetInspection.vue", "FleetOperations.vue", "FleetRoadDocuments.vue", "roadDocuments.js", "FleetPhotoPicker.vue", "FleetPrivateDocuments.vue"):
+	for asset in ("FleetLink.vue", "FleetMissions.vue", "missionFlow.mjs", "fleetOutbox.js", "fleetVault.js", "fleetApi.js", "fleetGps.js", "offline.js", "FleetInspection.vue", "FleetOperations.vue", "FleetRoadDocuments.vue", "roadDocuments.js", "FleetPhotoPicker.vue", "FleetPrivateDocuments.vue"):
 		shutil.copyfile(EXTENSION / asset, fleet / asset)
 	for path, content in files.items():
 		path.write_text(content)
