@@ -1,4 +1,4 @@
-import { postFleetData } from "./fleetApi"
+import { postTraccarData } from "./fleetApi"
 import { fleetStorageIndex, fleetVaultUnlocked, openFleetData, sealFleetData } from "./fleetVault"
 import { gpsActiveStatuses } from "./missionFlow.mjs"
 
@@ -54,7 +54,7 @@ export async function flushFleetGps(activeTrips = null) {
 			continue
 		}
 		try {
-			await postFleetData("ingest_position", value)
+			await postTraccarData("ingest_position", value)
 			await change("delete", record.key)
 		} catch (error) {
 			if ([403, 417].includes(error.status)) await change("delete", record.key)

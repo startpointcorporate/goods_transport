@@ -1,5 +1,6 @@
 """Tenant-safe Traccar provisioning, ingestion and last-position projection."""
 
+import hashlib
 import re
 from urllib.parse import urlencode
 
@@ -47,6 +48,11 @@ def _identifier(value):
 	return re.sub(r"[^a-zA-Z0-9_.-]+", "-", value).strip("-")
 
 
+def _tenant_identifier(value):
+	digest = hashlib.sha256(value.encode("utf-8")).hexdigest()[:12]
+	return f"{_identifier(value) or 'tenant'}-{digest}"
+
+
 def provision_driver(doc, method=None):
 	if not _configured():
 		return
@@ -56,7 +62,9 @@ def provision_driver(doc, method=None):
 	driver, employee = context
 	if driver.status != "Active" or employee.status != "Active" or not employee.user_id or "Fleet Driver" not in frappe.get_roles(employee.user_id):
 		return
-	unique_id = f"{_identifier(employee.company)}:{_identifier(driver.name)}"
+	# Keep identifiers already issued to Traccar stable. New identifiers include a
+	# digest of the exact tenant name so similarly slugged companies cannot collide.
+	unique_id = driver.traccar_unique_id or f"{_tenant_identifier(employee.company)}:{_identifier(driver.name)}"
 	existing = _request("GET", "/api/devices?" + urlencode({"uniqueId": unique_id})) or []
 	device = existing[0] if existing else _request("POST", "/api/devices", {
 		"name": driver.full_name or driver.name,

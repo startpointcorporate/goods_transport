@@ -1,11 +1,16 @@
 const service = "/api/method/goods_transport.goods_transport.services.fleet_driver."
+const traccarService = "/api/method/goods_transport.goods_transport.services.traccar."
 
 export function fleetUrl(method, query) {
 	return service + method + (query ? "?" + new URLSearchParams(query) : "")
 }
 
-async function request(method, options = {}, query) {
-	const response = await fetch(fleetUrl(method, query), {
+export function traccarUrl(method, query) {
+	return traccarService + method + (query ? "?" + new URLSearchParams(query) : "")
+}
+
+async function request(method, options = {}, query, url = fleetUrl) {
+	const response = await fetch(url(method, query), {
 		credentials: "same-origin",
 		cache: "no-store",
 		headers: { Accept: "application/json" },
@@ -42,4 +47,12 @@ export function postFleetData(method, body, signal) {
 	const isUpload = body instanceof FormData
 	if (!isUpload) headers["Content-Type"] = "application/json"
 	return request(method, { method: "POST", headers, signal, body: isUpload ? body : JSON.stringify(body) })
+}
+
+export function postTraccarData(method, body, signal) {
+	if (!navigator.onLine || window.frappe?.boot?.fleet_offline || !window.csrf_token) {
+		throw new Error("An online Frappe session is required")
+	}
+	const headers = { Accept: "application/json", "Content-Type": "application/json", "X-Frappe-CSRF-Token": window.csrf_token }
+	return request(method, { method: "POST", headers, signal, body: JSON.stringify(body) }, null, traccarUrl)
 }
