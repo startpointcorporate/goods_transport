@@ -20,14 +20,14 @@ after_install = "goods_transport.install.after_install"
 
 # Form scripts
 doctype_js = {
-	"Transport Trip": "public/js/transport_trip.js",
+	"Transport Trip": ["public/js/transport_trip.js", "public/js/trip_gps.js"],
 	"Bilty": "public/js/operational_links.js",
 	"Proof of Delivery": "public/js/operational_links.js",
 	"Trip Advance": "public/js/operational_links.js",
 	"Trip Expense": "public/js/operational_links.js",
 	"Trip Settlement": "public/js/operational_links.js",
-	"Driver": "public/js/driver.js",
-	"Vehicle": "public/js/fleet_tyres.js",
+	"Driver": ["public/js/gps_tracking.js", "public/js/driver.js"],
+	"Vehicle": ["public/js/fleet_tyres.js", "public/js/gps_tracking.js"],
 }
 
 # Trip lifecycle -> driver earnings + Transport-User sidebar cleanup
@@ -35,10 +35,14 @@ inspection_service = "goods_transport.goods_transport.services.trip_inspection"
 extend_doctype_class = {"File": [inspection_service + ".InspectionFile"]}
 has_permission = {
 	"Trip Vehicle Inspection": inspection_service + ".has_permission",
+	"Transport Trip GPS Position": "goods_transport.goods_transport.services.traccar.gps_position_permission",
+	"Transport Trip GPS Assignment": "goods_transport.goods_transport.services.traccar.gps_assignment_permission",
 	"File": inspection_service + ".file_permission",
 }
 permission_query_conditions = {
 	"Trip Vehicle Inspection": inspection_service + ".permission_query",
+	"Transport Trip GPS Position": "goods_transport.goods_transport.services.traccar.gps_position_query",
+	"Transport Trip GPS Assignment": "goods_transport.goods_transport.services.traccar.gps_assignment_query",
 	"File": inspection_service + ".file_permission_query",
 }
 
@@ -52,6 +56,8 @@ doc_events = {
 	},
 	"Vehicle": {
 		"validate": "goods_transport.goods_transport.services.fleet_odometer.validate_vehicle",
+		"before_save": "goods_transport.goods_transport.services.traccar.validate_vehicle_gps",
+		"on_update": "goods_transport.goods_transport.services.traccar.schedule_vehicle_provisioning",
 	},
 	"Asset Maintenance Log": {
 		"on_submit": "goods_transport.goods_transport.doctype.vehicle_maintenance_schedule.vehicle_maintenance_schedule.complete_asset_task",

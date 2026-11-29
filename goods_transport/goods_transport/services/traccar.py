@@ -20,6 +20,14 @@ ACTIVE_STATUSES = {"In Transit", "Arrived", "Unloading"}
 DEFAULT_AUTHORIZATION_SECONDS = 300
 DEFAULT_OSMAND_PORT = 5055
 DEFAULT_OSMAND_TIMEOUT = 10
+TECHNICAL_ROLES = {"System Manager", "Administrator"}
+GPS_MODELS = {
+	"Teltonika FMB920": ("teltonika", 5027), "Teltonika FMC920": ("teltonika", 5027),
+	"Teltonika FMC130": ("teltonika", 5027), "Teltonika FMC150": ("teltonika", 5027),
+	"Teltonika FMC640": ("teltonika", 5027), "Queclink GV300": ("gl200", 5004),
+	"Queclink GV300W": ("gl200", 5004), "Concox GT06N": ("gt06", 5023),
+	"Meitrack T622": ("meitrack", 5020), "Sinotrack ST-901": ("h02", 5013),
+}
 
 
 def _site_timezone():
@@ -116,6 +124,65 @@ def _request(method, path, data=None):
 	if method == "GET":
 		return make_get_request(url + path, **kwargs)
 	return make_post_request(url + path, json=data, **kwargs)
+
+
+def _technical_admin():
+	return frappe.session.user == "Administrator" or bool(TECHNICAL_ROLES & set(frappe.get_roles()))
+
+
+def _vehicle_context(name):
+	return frappe.db.get_value(
+		"Vehicle", name, ["name", "license_plate", "company", "gps_model", "gps_imei", "traccar_device_id", "gps_provisioning_status"],
+		as_dict=True,
+	)
+
+
+def validate_vehicle_gps(doc, method=None):
+	before = doc.get_doc_before_save()
+	protected = ("gps_model", "gps_imei", "traccar_device_id", "gps_provisioning_status")
+	if any(doc.get(field) != (before.get(field) if before else None) for field in protected) and not _technical_admin():
+		frappe.throw(_("Only Administrator or System Manager can change vehicle GPS fields."), frappe.PermissionError)
+	if doc.gps_model and doc.gps_model not in GPS_MODELS:
+		frappe.throw(_("Select a GPS model from the IT France catalogue."))
+	if bool(doc.gps_model) != bool(doc.gps_imei):
+		frappe.throw(_("GPS model and IMEI must be provided together."))
+	if doc.gps_imei and not re.fullmatch(r"[0-9]{14,17}", doc.gps_imei):
+		frappe.throw(_("GPS IMEI must contain 14 to 17 digits."))
+
+
+def _device_belongs_to_vehicle(device, vehicle, company):
+	attributes = device.get("attributes") or {}
+	return attributes.get("vehicle_id") == vehicle and attributes.get("tenant_id") == company
+
+
+def provision_vehicle(doc, method=None):
+	if not _configured():
+		return
+	vehicle = _vehicle_context(doc.name)
+	if not vehicle or not vehicle.gps_model or not vehicle.gps_imei:
+		return
+	existing = _request("GET", "/api/devices?" + urlencode({"uniqueId": vehicle.gps_imei})) or []
+	if existing and not _device_belongs_to_vehicle(existing[0], vehicle.name, vehicle.company):
+		frappe.db.set_value("Vehicle", vehicle.name, "gps_provisioning_status", "Error", update_modified=False)
+		frappe.throw(_("This IMEI belongs to another Traccar device. It was not reassigned."))
+	device = existing[0] if existing else _request("POST", "/api/devices", {
+		"name": vehicle.license_plate or vehicle.name, "uniqueId": vehicle.gps_imei,
+		"model": vehicle.gps_model, "category": "truck",
+		"attributes": {"tenant_id": vehicle.company, "site_id": frappe.local.site, "vehicle_id": vehicle.name},
+	})
+	device_id = str(device.get("id") or "")
+	if not device_id:
+		frappe.throw(_("Traccar did not return a device identifier."))
+	frappe.db.set_value("Vehicle", vehicle.name, {
+		"traccar_device_id": device_id, "gps_provisioning_status": "Provisioned",
+	}, update_modified=False)
+
+
+def schedule_vehicle_provisioning(doc, method=None):
+	if not doc.gps_model or not doc.gps_imei:
+		return
+	frappe.db.set_value("Vehicle", doc.name, "gps_provisioning_status", "Pending", update_modified=False)
+	frappe.enqueue(provision_vehicle, doc=frappe._dict(name=doc.name), enqueue_after_commit=True)
 
 
 def _driver_context(name):
@@ -273,7 +340,22 @@ def _assert_driver_access(driver, company):
 
 
 @frappe.whitelist(methods=["GET"])
-def last_position(driver: str):
+def last_position(driver: str = None, vehicle: str = None):
+	if vehicle:
+		doc = _vehicle_context(vehicle)
+		if not doc or not frappe.has_permission("Vehicle", "read", vehicle):
+			frappe.throw(_("Not permitted."), frappe.PermissionError)
+		allowed = {row["doc"] for row in get_user_permissions(frappe.session.user).get("Company", ()) if row.get("applicable_for") in (None, "", "Vehicle")}
+		if allowed and doc.company not in allowed:
+			frappe.throw(_("Not permitted."), frappe.PermissionError)
+		if not doc.traccar_device_id:
+			return {"active": True, "position": None}
+		end = _utc_datetime(now_datetime())
+		start = end - timedelta(days=30)
+		rows = _request("GET", "/api/positions?" + urlencode({"deviceId": doc.traccar_device_id, "from": _utc_iso(start), "to": _utc_iso(end)})) or []
+		valid = [(fixed, row) for row in rows if str(row.get("deviceId")) == str(doc.traccar_device_id) and (fixed := _utc_datetime(row.get("fixTime"), external=True))]
+		position = max(valid, key=lambda item: item[0])[1] if valid else None
+		return {"active": True, "position": ({key: position.get(key) for key in ("latitude", "longitude", "fixTime", "accuracy", "speed")} if position else None)}
 	context = _driver_context(driver)
 	if not context:
 		frappe.throw(_("Driver not found."))
@@ -300,3 +382,110 @@ def last_position(driver: str):
 		return {"active": True, "trip": active.name, "position": None}
 	position = max(valid_rows, key=lambda item: item[0])[1]
 	return {"active": True, "trip": active.name, "position": {key: position.get(key) for key in ("latitude", "longitude", "fixTime", "accuracy", "speed")}}
+
+
+def schedule_trip_position_import(trip, full=False):
+	frappe.enqueue(import_trip_positions, trip=trip, full=full, enqueue_after_commit=True)
+
+
+def _trip_sources(doc):
+	assignments = frappe.get_all("Transport Trip GPS Assignment", filters={"transport_trip": doc.name},
+		fields=["source", "traccar_device_id", "driver", "vehicle", "assigned_from", "assigned_to"])
+	if assignments:
+		for row in assignments:
+			yield row.source, row.traccar_device_id, row.driver, row.vehicle, row.assigned_from, row.assigned_to
+		return
+	if doc.driver:
+		driver = _driver_context(doc.driver)
+		if driver and driver[0].traccar_device_id:
+			yield "Driver", driver[0].traccar_device_id, driver[0].name, None, doc.departure_time, None
+	if doc.vehicle:
+		vehicle = _vehicle_context(doc.vehicle)
+		if vehicle and vehicle.traccar_device_id:
+			yield "Vehicle", vehicle.traccar_device_id, None, vehicle.name, doc.departure_time, None
+
+
+def _snapshot_trip_sources(doc):
+	if frappe.db.exists("Transport Trip GPS Assignment", {"transport_trip": doc.name}):
+		return
+	for source, device_id, driver, vehicle, assigned_from, assigned_to in _trip_sources(doc):
+		frappe.get_doc({"doctype": "Transport Trip GPS Assignment", "transport_trip": doc.name, "company": doc.company,
+			"source": source, "driver": driver, "vehicle": vehicle, "traccar_device_id": str(device_id),
+			"assigned_from": assigned_from, "assigned_to": assigned_to}).insert(ignore_permissions=True)
+
+
+def import_trip_positions(trip, full=False):
+	doc = frappe.get_doc("Transport Trip", trip)
+	start = _utc_datetime(doc.departure_time)
+	end = _utc_datetime(doc.completion_time if full else now_datetime())
+	if not start or not end or start > end:
+		result = {"status": "Skipped", "imported": 0, "reason": "missing actual period"}
+		frappe.db.set_value("Transport Trip", trip, {"gps_import_status": result["status"], "gps_imported_at": now_datetime(), "gps_import_result": json.dumps(result)}, update_modified=False)
+		return result
+	_snapshot_trip_sources(doc)
+	imported, errors = 0, []
+	for source, device_id, driver, vehicle, assigned_from, assigned_to in _trip_sources(doc):
+		try:
+			source_start = max(start, _utc_datetime(assigned_from) or start)
+			source_end = min(end, _utc_datetime(assigned_to) or end)
+			if source_start > source_end:
+				continue
+			rows = _request("GET", "/api/positions?" + urlencode({"deviceId": device_id, "from": _utc_iso(source_start), "to": _utc_iso(source_end)})) or []
+			for row in rows:
+				fixed = _utc_datetime(row.get("fixTime"), external=True)
+				if str(row.get("deviceId")) != str(device_id) or not fixed or not source_start <= fixed <= source_end:
+					continue
+				position_id = str(row.get("id") or "")
+				if not position_id or frappe.db.exists("Transport Trip GPS Position", {"transport_trip": trip, "traccar_position_id": position_id}):
+					continue
+				try:
+					frappe.get_doc({"doctype": "Transport Trip GPS Position", "transport_trip": trip, "company": doc.company,
+						"source": source, "driver": driver, "vehicle": vehicle, "traccar_device_id": str(device_id),
+						"traccar_position_id": position_id, "fix_time": fixed, "latitude": row.get("latitude"),
+						"longitude": row.get("longitude"), "speed": row.get("speed"), "accuracy": row.get("accuracy"),
+						"metadata": json.dumps(row.get("attributes") or {}, separators=(",", ":"), sort_keys=True)}).insert(ignore_permissions=True)
+					imported += 1
+				except frappe.UniqueValidationError:
+					pass
+		except Exception as exc:
+			errors.append(f"{source}: {exc}")
+	result = {"status": "Partial" if errors else "Completed", "imported": imported, "errors": errors}
+	frappe.db.set_value("Transport Trip", trip, {"gps_import_status": result["status"], "gps_imported_at": now_datetime(), "gps_import_result": json.dumps(result)}, update_modified=False)
+	return result
+
+
+@frappe.whitelist(methods=["POST"])
+def reconcile_trip_positions(trip):
+	doc = frappe.get_doc("Transport Trip", trip)
+	doc.check_permission("write")
+	schedule_trip_position_import(doc.name, full=doc.status in {"Delivered", "Settled", "Closed"})
+	return {"queued": True}
+
+
+@frappe.whitelist(methods=["GET"])
+def trip_map_data(trip):
+	doc = frappe.get_doc("Transport Trip", trip)
+	doc.check_permission("read")
+	rows = frappe.get_all("Transport Trip GPS Position", filters={"transport_trip": trip},
+		fields=["source", "fix_time", "latitude", "longitude", "driver", "vehicle"], order_by="fix_time asc")
+	return {"driver": [row for row in rows if row.source == "Driver"], "vehicle": [row for row in rows if row.source == "Vehicle"]}
+
+
+def gps_position_query(user=None):
+	user = user or frappe.session.user
+	if user == "Administrator" or "System Manager" in frappe.get_roles(user):
+		return None
+	return "`tabTransport Trip GPS Position`.`transport_trip` in (select name from `tabTransport Trip` where company in (select for_value from `tabUser Permission` where user=%s and allow='Company'))" % frappe.db.escape(user)
+
+
+def gps_position_permission(doc, ptype="read", user=None):
+	return frappe.has_permission("Transport Trip", ptype, doc.transport_trip, user=user)
+
+
+def gps_assignment_query(user=None):
+	condition = gps_position_query(user)
+	return condition.replace("Transport Trip GPS Position", "Transport Trip GPS Assignment") if condition else None
+
+
+def gps_assignment_permission(doc, ptype="read", user=None):
+	return frappe.has_permission("Transport Trip", ptype, doc.transport_trip, user=user)

@@ -246,6 +246,8 @@ def _advance_status(doc, to_status):
 		updates[time_field] = now_datetime()
 	doc.db_set(updates)
 	record_uninspected_readings(doc)
+	from goods_transport.goods_transport.services.traccar import schedule_trip_position_import
+	schedule_trip_position_import(doc.name, full=to_status == "Delivered")
 	if to_status == "Delivered":
 		doc.refresh_orders()
 	return to_status

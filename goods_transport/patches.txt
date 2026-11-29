@@ -23,3 +23,4 @@ goods_transport.patches.v1_0.install_fleet_map_link
 goods_transport.setup.install_fleet_driver
 goods_transport.patches.v1_3.refresh_trip_cargo_load
 goods_transport.setup.install_traccar_fields
+goods_transport.patches.v1_3.add_trip_gps_unique_index

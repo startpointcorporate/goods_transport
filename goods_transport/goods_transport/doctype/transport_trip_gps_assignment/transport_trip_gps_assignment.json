@@ -1,0 +1,17 @@
+{
+ "actions": [], "allow_rename": 0, "creation": "2026-11-29 00:00:00.000000", "doctype": "DocType", "engine": "InnoDB",
+ "field_order": ["transport_trip","company","source","driver","vehicle","traccar_device_id","assigned_from","assigned_to"],
+ "fields": [
+  {"fieldname":"transport_trip","fieldtype":"Link","label":"Transport Trip","options":"Transport Trip","reqd":1,"in_list_view":1},
+  {"fieldname":"company","fieldtype":"Link","label":"Company","options":"Company","reqd":1},
+  {"fieldname":"source","fieldtype":"Select","label":"Source","options":"Driver\nVehicle","reqd":1},
+  {"fieldname":"driver","fieldtype":"Link","label":"Driver","options":"Driver"},
+  {"fieldname":"vehicle","fieldtype":"Link","label":"Vehicle","options":"Vehicle"},
+  {"fieldname":"traccar_device_id","fieldtype":"Data","label":"Traccar Device ID","reqd":1},
+  {"fieldname":"assigned_from","fieldtype":"Datetime","label":"Assigned From","reqd":1},
+  {"fieldname":"assigned_to","fieldtype":"Datetime","label":"Assigned To"}
+ ],
+ "index_web_pages_for_search":0,"modified":"2026-11-29 00:00:00.000000","modified_by":"Administrator","module":"Goods Transport",
+ "name":"Transport Trip GPS Assignment","naming_rule":"Random","owner":"Administrator",
+ "permissions":[{"role":"System Manager","read":1},{"role":"Transport User","read":1}],"sort_field":"assigned_from","sort_order":"ASC","states":[]
+}

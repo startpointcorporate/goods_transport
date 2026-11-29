@@ -8,6 +8,35 @@ from goods_transport.goods_transport.services import traccar
 
 
 class TestTraccar(TestCase):
+	def test_vehicle_catalog_matches_board_contract(self):
+		self.assertEqual(traccar.GPS_MODELS["Teltonika FMC640"], ("teltonika", 5027))
+		self.assertEqual(traccar.GPS_MODELS["Queclink GV300W"], ("gl200", 5004))
+		self.assertEqual(traccar.GPS_MODELS["Concox GT06N"], ("gt06", 5023))
+		self.assertEqual(traccar.GPS_MODELS["Meitrack T622"], ("meitrack", 5020))
+		self.assertEqual(traccar.GPS_MODELS["Sinotrack ST-901"], ("h02", 5013))
+
+	def test_vehicle_provisioning_uses_imei_model_truck_and_tenant_attributes(self):
+		vehicle = frappe._dict(name="VEH-1", license_plate="AB-123", company="Client A", gps_model="Teltonika FMB920", gps_imei="123456789012345", traccar_device_id=None)
+		with (
+			patch.object(traccar, "_vehicle_context", return_value=vehicle),
+			patch.object(traccar, "_request", side_effect=[[], {"id": 77}]) as request,
+			patch.object(traccar.frappe.db, "set_value") as set_value,
+			patch.object(traccar.frappe.local, "site", "client-a.local"),
+		):
+			traccar.provision_vehicle(frappe._dict(name=vehicle.name))
+		payload = request.call_args_list[1].args[2]
+		self.assertEqual(payload["uniqueId"], vehicle.gps_imei)
+		self.assertEqual(payload["model"], vehicle.gps_model)
+		self.assertEqual(payload["category"], "truck")
+		self.assertEqual(payload["attributes"], {"tenant_id": "Client A", "site_id": "client-a.local", "vehicle_id": "VEH-1"})
+		set_value.assert_called_once_with("Vehicle", "VEH-1", {"traccar_device_id": "77", "gps_provisioning_status": "Provisioned"}, update_modified=False)
+
+	def test_vehicle_provisioning_rejects_foreign_imei(self):
+		vehicle = frappe._dict(name="VEH-1", company="Client A", gps_model="Teltonika FMB920", gps_imei="123456789012345")
+		foreign = {"id": 88, "attributes": {"tenant_id": "Client B", "vehicle_id": "VEH-9"}}
+		with patch.object(traccar, "_vehicle_context", return_value=vehicle), patch.object(traccar, "_request", return_value=[foreign]), self.assertRaises(Exception):
+			traccar.provision_vehicle(frappe._dict(name=vehicle.name))
+
 	def test_provisioning_is_idempotent_and_tenant_scoped(self):
 		driver = frappe._dict(name="DRV 1", full_name="Marie", employee="EMP-1", status="Active", traccar_device_id=None, traccar_unique_id=None)
 		employee = frappe._dict(company="Client A", user_id="driver@example.com", status="Active")
