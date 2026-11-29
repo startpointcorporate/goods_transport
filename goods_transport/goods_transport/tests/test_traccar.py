@@ -22,7 +22,7 @@ class TestTraccar(TestCase):
 			"Coban GPS306": ("gps103", 5001),
 		}
 		self.assertEqual(traccar.GPS_MODELS, expected)
-		self.assertEqual(VEHICLE_GPS_MODEL_OPTIONS.splitlines(), list(expected))
+		self.assertEqual(VEHICLE_GPS_MODEL_OPTIONS.splitlines(), ["", *expected])
 		self.assertEqual(len({protocol for protocol, _port in expected.values()}), 7)
 		self.assertNotIn("Ruptela Trace5", traccar.GPS_MODELS)
 
