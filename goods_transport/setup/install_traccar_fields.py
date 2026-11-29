@@ -2,7 +2,9 @@ from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 GPS_MODELS = "\n".join((
 	"Teltonika FMB920", "Teltonika FMC920", "Teltonika FMC130", "Teltonika FMC150", "Teltonika FMC640",
-	"Queclink GV300", "Queclink GV300W", "Concox GT06N", "Meitrack T622", "Sinotrack ST-901",
+	"Teltonika FMB125", "Teltonika FMB130", "Queclink GV300", "Queclink GV300W", "Concox GT06N",
+	"Meitrack T622", "Sinotrack ST-901", "Ruptela Smart5", "Ruptela Pro5", "Ruptela HCV5",
+	"Coban GPS303", "Coban GPS306",
 ))
 
 

@@ -5,15 +5,26 @@ from unittest.mock import Mock, patch
 import frappe
 
 from goods_transport.goods_transport.services import traccar
+from goods_transport.setup.install_traccar_fields import GPS_MODELS as VEHICLE_GPS_MODEL_OPTIONS
 
 
 class TestTraccar(TestCase):
 	def test_vehicle_catalog_matches_board_contract(self):
-		self.assertEqual(traccar.GPS_MODELS["Teltonika FMC640"], ("teltonika", 5027))
-		self.assertEqual(traccar.GPS_MODELS["Queclink GV300W"], ("gl200", 5004))
-		self.assertEqual(traccar.GPS_MODELS["Concox GT06N"], ("gt06", 5023))
-		self.assertEqual(traccar.GPS_MODELS["Meitrack T622"], ("meitrack", 5020))
-		self.assertEqual(traccar.GPS_MODELS["Sinotrack ST-901"], ("h02", 5013))
+		expected = {
+			"Teltonika FMB920": ("teltonika", 5027), "Teltonika FMC920": ("teltonika", 5027),
+			"Teltonika FMC130": ("teltonika", 5027), "Teltonika FMC150": ("teltonika", 5027),
+			"Teltonika FMC640": ("teltonika", 5027), "Teltonika FMB125": ("teltonika", 5027),
+			"Teltonika FMB130": ("teltonika", 5027), "Queclink GV300": ("gl200", 5004),
+			"Queclink GV300W": ("gl200", 5004), "Concox GT06N": ("gt06", 5023),
+			"Meitrack T622": ("meitrack", 5020), "Sinotrack ST-901": ("h02", 5013),
+			"Ruptela Smart5": ("ruptela", 5046), "Ruptela Pro5": ("ruptela", 5046),
+			"Ruptela HCV5": ("ruptela", 5046), "Coban GPS303": ("gps103", 5001),
+			"Coban GPS306": ("gps103", 5001),
+		}
+		self.assertEqual(traccar.GPS_MODELS, expected)
+		self.assertEqual(VEHICLE_GPS_MODEL_OPTIONS.splitlines(), list(expected))
+		self.assertEqual(len({protocol for protocol, _port in expected.values()}), 7)
+		self.assertNotIn("Ruptela Trace5", traccar.GPS_MODELS)
 
 	def test_vehicle_provisioning_uses_imei_model_truck_and_tenant_attributes(self):
 		vehicle = frappe._dict(name="VEH-1", license_plate="AB-123", company="Client A", gps_model="Teltonika FMB920", gps_imei="123456789012345", traccar_device_id=None)

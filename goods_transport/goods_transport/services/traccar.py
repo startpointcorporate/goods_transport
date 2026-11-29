@@ -24,9 +24,13 @@ TECHNICAL_ROLES = {"System Manager", "Administrator"}
 GPS_MODELS = {
 	"Teltonika FMB920": ("teltonika", 5027), "Teltonika FMC920": ("teltonika", 5027),
 	"Teltonika FMC130": ("teltonika", 5027), "Teltonika FMC150": ("teltonika", 5027),
-	"Teltonika FMC640": ("teltonika", 5027), "Queclink GV300": ("gl200", 5004),
+	"Teltonika FMC640": ("teltonika", 5027), "Teltonika FMB125": ("teltonika", 5027),
+	"Teltonika FMB130": ("teltonika", 5027), "Queclink GV300": ("gl200", 5004),
 	"Queclink GV300W": ("gl200", 5004), "Concox GT06N": ("gt06", 5023),
 	"Meitrack T622": ("meitrack", 5020), "Sinotrack ST-901": ("h02", 5013),
+	"Ruptela Smart5": ("ruptela", 5046), "Ruptela Pro5": ("ruptela", 5046),
+	"Ruptela HCV5": ("ruptela", 5046), "Coban GPS303": ("gps103", 5001),
+	"Coban GPS306": ("gps103", 5001),
 }
 
 
