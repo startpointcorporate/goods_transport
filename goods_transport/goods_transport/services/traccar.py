@@ -252,15 +252,18 @@ def provision_driver(doc, method=None):
 		return
 	# Keep an issued identifier only when Traccar confirms that it belongs to this
 	# exact driver and tenant. Never silently claim a legacy collision.
-	unique_id = driver.traccar_unique_id or f"{_tenant_identifier(employee.company)}:{_driver_identifier(driver.name)}"
+	identity = json.dumps([frappe.local.site, employee.company, driver.name], separators=(",", ":"))
+	unique_id = driver.traccar_unique_id or "driver:" + hashlib.sha256(identity.encode()).hexdigest()
 	existing = _request("GET", "/api/devices?" + urlencode({"uniqueId": unique_id})) or []
-	if existing and not _device_belongs_to_driver(existing[0], driver.name, employee.company):
+	if existing and (not _device_belongs_to_driver(existing[0], driver.name, employee.company)
+		or (existing[0].get("attributes") or {}).get("site_id") not in (None, frappe.local.site)
+	):
 		frappe.throw(_("The saved GPS identifier belongs to another driver. Resolve the Traccar collision before provisioning."))
 	device = existing[0] if existing else _request("POST", "/api/devices", {
 		"name": driver.full_name or driver.name,
 		"uniqueId": unique_id,
 		"category": "person",
-		"attributes": {"tenant_id": employee.company, "driver_id": driver.name, "source": "smartphone"},
+		"attributes": {"tenant_id": employee.company, "driver_id": driver.name, "site_id": frappe.local.site, "source": "smartphone"},
 	})
 	device_id = str(device.get("id") or "")
 	if not device_id:
@@ -416,67 +419,74 @@ def _latest_position(device_id, query, start=None, end=None):
 	return {key: latest.get(key) for key in ("latitude", "longitude", "fixTime", "accuracy", "speed")}
 
 
-def _targeted_devices(device_ids):
-	"""Load only requested Traccar devices; never enumerate the global catalogue."""
-	ids = sorted({str(device_id) for device_id in device_ids if device_id})
-	if not ids:
-		return {}
-	query = urlencode([("id", device_id) for device_id in ids])
-	return {str(row.get("id")): row for row in (_request("GET", "/api/devices?" + query) or []) if str(row.get("id")) in ids}
+def _control_source(trip, source, devices, positions):
+	doctype = source.title()
+	entity = trip.get(source)
+	if not entity or not frappe.has_permission(doctype, "read", entity):
+		return None
+	allowed = {row["doc"] for row in get_user_permissions(frappe.session.user).get("Company", ())
+		if row.get("applicable_for") in (None, "", doctype)}
+	if allowed and trip.company not in allowed:
+		return None
+	if source == "driver":
+		context = _driver_context(entity)
+		if not context or context[1].company != trip.company:
+			return None
+		record = context[0]
+		owns = _device_belongs_to_driver
+	else:
+		record = _vehicle_context(entity)
+		if not record or record.company != trip.company:
+			return None
+		owns = _device_belongs_to_vehicle
+	device_id = str(record.traccar_device_id or "")
+	if not device_id.isascii() or not device_id.isdecimal() or int(device_id) <= 0:
+		return None
+	if device_id not in devices:
+		rows = _request("GET", "/api/devices?" + urlencode({"id": device_id})) or []
+		devices[device_id] = next((row for row in rows if str(row.get("id")) == device_id), None)
+	device = devices[device_id]
+	if not device or (device.get("attributes") or {}).get("site_id") != frappe.local.site:
+		return None
+	if not owns(device, entity, trip.company):
+		return None
+	end = _utc_datetime(now_datetime())
+	start = _utc_datetime(trip.departure_time) if source == "driver" else None
+	if not end or (source == "driver" and (not start or start > end)):
+		return None
+	query = {"deviceId": device_id}
+	if start:
+		query.update({"from": _utc_iso(start), "to": _utc_iso(end)})
+	key = (device_id, start)
+	if key not in positions:
+		positions[key] = _latest_position(device_id, query, start, end)
+	return positions[key]
 
 
-def _latest_positions(device_ids, start, end):
-	ids = sorted({str(device_id) for device_id in device_ids if device_id})
-	if not ids or not start or not end or start > end:
-		return {}
-	query = [("deviceId", device_id) for device_id in ids]
-	query.extend((("from", _utc_iso(start)), ("to", _utc_iso(end))))
-	rows = _request("GET", "/api/positions?" + urlencode(query)) or []
-	latest = {}
-	for row in rows:
-		device_id = str(row.get("deviceId"))
-		fixed = _utc_datetime(row.get("fixTime"), external=True)
-		if device_id not in ids or not fixed or not start <= fixed <= end:
-			continue
-		if device_id not in latest or fixed > latest[device_id][0]:
-			latest[device_id] = (fixed, {key: row.get(key) for key in ("latitude", "longitude", "fixTime", "accuracy", "speed")})
-	return {device_id: value[1] for device_id, value in latest.items()}
+def _control_positions(trip, devices, positions):
+	return {source: _control_source(trip, source, devices, positions) for source in ("driver", "vehicle")}
 
 
 def _trip_customer(trip):
-	row = frappe.db.get_value("Bilty", {"transport_trip": trip, "docstatus": ["!=", 2]}, ["customer", "customer_name"], as_dict=True)
-	return (row.customer_name or row.customer) if row else None
+	if not frappe.has_permission("Bilty", "read"):
+		return None
+	rows = frappe.get_list("Bilty", filters={"transport_trip": trip, "docstatus": ["!=", 2]},
+		fields=["customer", "customer_name"], limit_page_length=1, order_by="name asc")
+	return (rows[0].customer_name or rows[0].customer) if rows else None
 
 
 @frappe.whitelist(methods=["GET"])
 def trip_live_positions(trip):
 	doc = frappe.get_doc("Transport Trip", trip)
 	doc.check_permission("read")
-	result = {"driver": None, "vehicle": None}
 	if doc.docstatus != 1 or doc.status not in ACTIVE_STATUSES or not doc.departure_time:
-		return result
-	driver = _driver_context(doc.driver) if doc.driver else None
-	vehicle = _vehicle_context(doc.vehicle) if doc.vehicle else None
-	ids = {
-		"driver": str(driver[0].traccar_device_id or "") if driver and driver[1].company == doc.company else "",
-		"vehicle": str(vehicle.traccar_device_id or "") if vehicle and vehicle.company == doc.company else "",
-	}
-	devices = _targeted_devices(ids.values())
-	authorized = set()
-	if ids["driver"] in devices and _device_belongs_to_driver(devices[ids["driver"]], doc.driver, doc.company):
-		authorized.add(ids["driver"])
-	if ids["vehicle"] in devices and _device_belongs_to_vehicle(devices[ids["vehicle"]], doc.vehicle, doc.company):
-		authorized.add(ids["vehicle"])
-	start, end = _utc_datetime(doc.departure_time), _utc_datetime(now_datetime())
-	positions = _latest_positions(authorized, start, end)
-	for source in result:
-		result[source] = positions.get(ids[source]) if ids[source] in authorized else None
-	return result
+		return {"driver": None, "vehicle": None}
+	return _control_positions(doc, {}, {})
 
 
 @frappe.whitelist(methods=["GET"])
 def fleet_control_data():
-	"""Return current, readable missions and targeted live positions for this site."""
+	"""Return current, readable missions scoped to this Frappe site."""
 	trips = frappe.get_list(
 		"Transport Trip",
 		filters={"docstatus": 1, "status": ["in", sorted(ACTIVE_STATUSES)]},
@@ -484,39 +494,17 @@ def fleet_control_data():
 		order_by="departure_time asc, name asc",
 		limit_page_length=0,
 	)
-	contexts, requested = [], set()
-	for trip in trips:
-		if not trip.vehicle or not trip.driver or not trip.departure_time:
-			continue
-		driver = _driver_context(trip.driver)
-		vehicle = _vehicle_context(trip.vehicle)
-		if not driver or driver[1].company != trip.company or not vehicle or vehicle.company != trip.company:
-			continue
-		devices = {"driver": str(driver[0].traccar_device_id or ""), "vehicle": str(vehicle.traccar_device_id or "")}
-		requested.update(value for value in devices.values() if value)
-		contexts.append((trip, devices))
-	devices = _targeted_devices(requested)
-	authorized = set()
-	for trip, ids in contexts:
-		if ids["driver"] and ids["driver"] in devices and _device_belongs_to_driver(devices[ids["driver"]], trip.driver, trip.company):
-			authorized.add(ids["driver"])
-		if ids["vehicle"] and ids["vehicle"] in devices and _device_belongs_to_vehicle(devices[ids["vehicle"]], trip.vehicle, trip.company):
-			authorized.add(ids["vehicle"])
-	end = _utc_datetime(now_datetime())
-	starts = [_utc_datetime(trip.departure_time) for trip, _ids in contexts]
-	starts = [value for value in starts if value]
-	positions = _latest_positions(authorized, min(starts) if starts else None, end)
+	devices, positions = {}, {}
 	result = []
-	for trip, ids in contexts:
-		start = _utc_datetime(trip.departure_time)
+	for trip in trips:
+		if not trip.vehicle or not trip.driver or not frappe.has_permission("Transport Trip", "read", trip.name):
+			continue
 		row = {key: trip.get(key) for key in ("name", "status", "vehicle", "vehicle_license_plate", "driver", "driver_name", "origin", "destination")}
 		row["customer"] = _trip_customer(trip.name)
-		for source in ("driver", "vehicle"):
-			position = positions.get(ids[source]) if ids[source] in authorized else None
-			fixed = _utc_datetime(position.get("fixTime"), external=True) if position else None
-			row[source + "_position"] = position if start and fixed and start <= fixed <= end else None
+		for source, position in _control_positions(trip, devices, positions).items():
+			row[source + "_position"] = position
 		result.append(row)
-	return {"missions": result, "refreshed_at": _utc_iso(end)}
+	return {"missions": result, "refreshed_at": _utc_iso(_utc_datetime(now_datetime()))}
 
 
 def schedule_trip_position_import(trip, full=False, reconcile=False):

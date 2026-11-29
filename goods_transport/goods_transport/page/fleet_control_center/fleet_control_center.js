@@ -1,10 +1,10 @@
 frappe.pages["fleet-control-center"].on_page_load = function (wrapper) {
 	const page = frappe.ui.make_app_page({ parent: wrapper, title: __("Fleet Control Center"), single_column: true });
 	wrapper.fleet_control = new FleetControl(page);
+	$(wrapper).on("hide", () => wrapper.fleet_control.stop());
 };
 
 frappe.pages["fleet-control-center"].on_page_show = function (wrapper) { wrapper.fleet_control.start(); };
-frappe.pages["fleet-control-center"].on_page_hide = function (wrapper) { wrapper.fleet_control.stop(); };
 
 class FleetControl {
 	constructor(page) {
@@ -29,13 +29,14 @@ class FleetControl {
 	}
 
 	async refresh() {
-		if (this.loading) return;
+		if (!this.active || this.loading) return;
 		this.loading = true;
 		this.status.text(__("Refreshing current missions…"));
 		try {
 			const data = await frappe.xcall("goods_transport.goods_transport.services.traccar.fleet_control_data", {}, "GET");
 			if (!this.active) return;
 			await this.render(data);
+			if (!this.active) return;
 			this.status.text(__("Updated {0}", [frappe.datetime.str_to_user(data.refreshed_at)]));
 		} catch {
 			this.status.text(__("Fleet positions could not be refreshed."));
@@ -46,7 +47,7 @@ class FleetControl {
 
 	position(row, source) {
 		const value = row[source + "_position"];
-		return value ? frappe.datetime.str_to_user(value.fixTime) : __("Unavailable");
+		return value ? [value.latitude, value.longitude, frappe.datetime.str_to_user(value.fixTime)].join(" · ") : __("Unavailable");
 	}
 
 	async render(data) {
@@ -61,16 +62,14 @@ class FleetControl {
 		}
 		this.table.empty().append(table);
 		await frappe.require(["leaflet.bundle.js", "leaflet.bundle.css", "/assets/goods_transport/js/map_surface.js"]);
+		if (!this.active) return;
 		if (this.map) this.map.remove();
 		this.map = goods_transport.map_surface.create(this.canvas[0]);
 		const markers = [];
 		for (const row of data.missions) for (const source of ["driver", "vehicle"]) {
-			const position = row[source + "_position"];
-			if (!position) continue;
-			const symbol = source === "driver" ? "●" : "▣";
-			const color = source === "driver" ? "#27834a" : "#d77612";
-			const label = [row.name, source === "driver" ? row.driver_name || row.driver : row.vehicle_license_plate || row.vehicle, frappe.datetime.str_to_user(position.fixTime)].filter(Boolean).join(" · ");
-			markers.push(L.marker([position.latitude, position.longitude], { title: label, icon: L.divIcon({ className: "", html: `<span style="font-size:24px;color:${color}">${symbol}</span>` }) }).bindPopup($("<span>").text(label)[0]).addTo(this.map));
+			const name = source === "driver" ? row.driver_name || row.driver : row.vehicle_license_plate || row.vehicle;
+			const marker = goods_transport.map_surface.liveMarker(this.map, source, row[source + "_position"], name);
+			if (marker) markers.push(marker);
 		}
 		if (markers.length) this.map.fitBounds(L.featureGroup(markers).getBounds(), { padding: [20, 20], maxZoom: 14 });
 		else this.map.setView([-4.3, 13.5], 7);
