@@ -31,7 +31,7 @@ test("visible page refreshes manually and every five minutes, without overlap or
 		xcall: async () => { requests++; return new Promise(resolve => { finish = resolve; }); },
 	};
 	runInNewContext(page, {
-		frappe, $: () => element, __: (value) => value,
+		frappe, goods_transport: { map_surface: { liveTimestamp: (value) => value } }, $: () => element, __: (value) => value,
 		setInterval: (callback, ms) => { tick = callback; interval = ms; return 1; },
 		clearInterval: () => { interval = null; },
 	});
@@ -58,4 +58,11 @@ test("visible page refreshes manually and every five minutes, without overlap or
 	assert.equal(requests, 3);
 	finish({ refreshed_at: "now" });
 	await last;
+});
+
+test("Traccar ISO timestamps keep hours, minutes and seconds in both GPS views", async () => {
+	const source = await readFile(new URL("../goods_transport/public/js/map_surface.js", import.meta.url), "utf8");
+	const goods_transport = { map_surface: {} };
+	runInNewContext(source, { goods_transport, frappe: { provide() {}, boot: { time_zone: { user: "UTC" } } } });
+	assert.match(goods_transport.map_surface.liveTimestamp("2026-11-29T10:26:42Z"), /10:26:42/);
 });
