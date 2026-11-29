@@ -10,6 +10,7 @@ from goods_transport.goods_transport.services import fleet_driver, traccar, trip
 
 class TestTripOperationalTimes(TestCase):
 	def setUp(self):
+		self.capture = self.enterContext(patch.object(traccar, "capture_trip_devices"))
 		self.now = datetime(2026, 11, 29, 13)
 		self.trip = frappe._dict(name="TRIP-1", status="Vehicle Assigned", docstatus=1, driver="DRV-1")
 		self.trip.db_set = Mock(side_effect=self.trip.update)
@@ -37,6 +38,8 @@ class TestTripOperationalTimes(TestCase):
 		self.trip.check_permission.assert_called_with("write")
 		self.assertEqual(self.trip.arrival_time - self.trip.departure_time, timedelta(hours=1))
 		self.assertEqual(self.trip.completion_time - self.trip.reporting_time, timedelta(hours=5))
+		self.assertEqual(self.capture.call_args_list[0].args, (self.trip, self.trip.departure_time))
+		self.capture.assert_called_with(self.trip, self.trip.completion_time, close=True)
 
 	def test_fleet_departure_drives_gps_window_and_retry_preserves_time(self):
 		self.trip.status = "Loaded"

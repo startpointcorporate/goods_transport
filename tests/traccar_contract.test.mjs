@@ -28,5 +28,6 @@ test("GPS collection expires offline and renews only from a server mission respo
 test("Traccar position lookup is device and mission-window bounded", () => {
 	assert.match(pythonSource, /query = \{"deviceId": doc\.traccar_device_id, "from": _utc_iso\(start\), "to": _utc_iso\(end\)\}/)
 	assert.match(pythonSource, /_utc_datetime\(row\.get\("fixTime"\), external=True\)/)
-	assert.match(pythonSource, /str\(row\.get\("deviceId"\)\) == str\(doc\.traccar_device_id\)/)
+	assert.match(pythonSource, /start <= fixed <= end/)
+	assert.match(pythonSource, /str\(row\.get\("deviceId"\)\) != str\(device_id\)/)
 })

@@ -75,6 +75,12 @@ class TransportTrip(Document):
 
 	def on_update_after_submit(self):
 		record_uninspected_readings(self)
+		before = self.get_doc_before_save()
+		if before and before.driver != self.driver and self.departure_time:
+			from goods_transport.goods_transport.services.traccar import ACTIVE_STATUSES, capture_trip_devices
+
+			if self.status in ACTIVE_STATUSES:
+				capture_trip_devices(self, now_datetime())
 
 	def on_cancel(self):
 		if self.odometer_recorded_at:
@@ -246,8 +252,14 @@ def _advance_status(doc, to_status):
 		updates[time_field] = now_datetime()
 	doc.db_set(updates)
 	record_uninspected_readings(doc)
-	from goods_transport.goods_transport.services.traccar import schedule_trip_position_import
-	schedule_trip_position_import(doc.name, full=to_status == "Delivered")
+	from goods_transport.goods_transport.services.traccar import capture_trip_devices, schedule_trip_position_import
+
+	if current_idx < TRIP_STATUS_ORDER.index("In Transit") <= target_idx and doc.departure_time:
+		capture_trip_devices(doc, doc.departure_time)
+	if to_status == "Delivered":
+		capture_trip_devices(doc, doc.completion_time, close=True)
+	if doc.departure_time:
+		schedule_trip_position_import(doc.name, full=to_status == "Delivered")
 	if to_status == "Delivered":
 		doc.refresh_orders()
 	return to_status

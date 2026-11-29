@@ -10,9 +10,23 @@ frappe.ui.form.on("Vehicle", {
 
 frappe.provide("goods_transport_gps");
 goods_transport_gps.show_last_position = async function (args) {
-	const { message } = await frappe.call("goods_transport.goods_transport.services.traccar.last_position", args);
+	const { message } = await frappe.call({
+		method: "goods_transport.goods_transport.services.traccar.last_position", type: "GET", args,
+	});
+	if (!message.active) return frappe.msgprint(__("No active GPS mission."));
 	if (!message.position) return frappe.msgprint(__("No GPS position has been received yet."));
-	const p = message.position;
-	const url = `https://www.openstreetmap.org/?mlat=${encodeURIComponent(p.latitude)}&mlon=${encodeURIComponent(p.longitude)}#map=16/${encodeURIComponent(p.latitude)}/${encodeURIComponent(p.longitude)}`;
-	frappe.msgprint({ title: __("Live GPS"), message: `<p>${frappe.utils.escape_html(p.fixTime || "")}</p><p><a class="btn btn-primary" target="_blank" rel="noopener" href="${url}">${__("Open map")}</a></p>` });
+	await frappe.require(["leaflet.bundle.js", "leaflet.bundle.css", "/assets/goods_transport/js/map_surface.js"]);
+	const dialog = new frappe.ui.Dialog({
+		title: __("Live GPS"), size: "large", fields: [{ fieldname: "map", fieldtype: "HTML" }],
+	});
+	const { latitude, longitude, fixTime } = message.position;
+	const wrapper = dialog.fields_dict.map.$wrapper;
+	$("<p>").text(fixTime || "").appendTo(wrapper);
+	const canvas = $("<div>").css("height", "360px").appendTo(wrapper);
+	dialog.$wrapper.one("shown.bs.modal", () => {
+		const map = goods_transport.map_surface.create(canvas[0]).setView([latitude, longitude], 16);
+		L.marker([latitude, longitude]).addTo(map);
+		dialog.$wrapper.one("hidden.bs.modal", () => map.remove());
+	});
+	dialog.show();
 };

@@ -31,6 +31,7 @@ class TestTraccar(TestCase):
 		with (
 			patch.object(traccar, "_vehicle_context", return_value=vehicle),
 			patch.object(traccar, "_request", side_effect=[[], {"id": 77}]) as request,
+			patch.object(frappe, "get_doc", return_value=vehicle),
 			patch.object(traccar.frappe.db, "set_value") as set_value,
 			patch.object(traccar.frappe.local, "site", "client-a.local"),
 		):
@@ -237,3 +238,81 @@ class TestTraccar(TestCase):
 			permissions.assert_called_once_with(frappe.session.user)
 			with self.assertRaises(frappe.PermissionError):
 				traccar._assert_driver_access("DRV-2", "Client B")
+
+	def test_vehicle_ownership_includes_site(self):
+		attrs = {"vehicle_id": "VEH-1", "tenant_id": "Company A", "site_id": "site-b.local"}
+		with patch.object(frappe.local, "site", "site-a.local"):
+			self.assertFalse(traccar._device_belongs_to_vehicle({"attributes": attrs}, "VEH-1", "Company A"))
+			attrs["site_id"] = "site-a.local"
+			self.assertTrue(traccar._device_belongs_to_vehicle({"attributes": attrs}, "VEH-1", "Company A"))
+
+	def test_history_reconciliation_restores_late_positions_without_deleting_history(self):
+		trip = frappe._dict(name="TRIP-1", status="In Transit", company="Company A",
+			departure_time=datetime(2026, 11, 29, 10), completion_time=None)
+		stored = {"2": datetime(2026, 11, 29, 10, 10)}
+		positions = [
+			{"id": 1, "deviceId": 42, "fixTime": "2026-11-29T10:05:00Z"},
+			{"id": 2, "deviceId": 42, "fixTime": "2026-11-29T10:10:00Z"},
+			{"id": 3, "deviceId": 42, "fixTime": "2026-11-29T10:15:00Z"},
+			{"id": 4, "deviceId": 42, "fixTime": "2026-11-29T10:25:00Z"},
+		]
+
+		def get_doc(doctype, name=None):
+			if name:
+				return trip
+			def insert(**kwargs):
+				position_id = doctype["traccar_position_id"]
+				if position_id in stored:
+					raise frappe.UniqueValidationError(doctype["doctype"], position_id,
+						Exception(1062, "Duplicate entry for key 'uniq_trip_traccar_position'"))
+				stored[position_id] = doctype["fix_time"]
+
+			return Mock(insert=insert)
+
+		with (
+			patch.object(frappe, "get_doc", side_effect=get_doc),
+			patch.object(frappe.db, "get_value", side_effect=lambda *args, **kwargs: max(stored.values())),
+			patch.object(frappe.db, "set_value"),
+			patch.object(traccar, "_trip_sources", return_value=[("Driver", "42", "DRV-1", None, trip.departure_time, None)]),
+			patch.object(traccar, "_request", return_value=positions) as request,
+			patch.object(traccar, "get_system_timezone", return_value="UTC"),
+			patch.object(traccar, "now_datetime", return_value=datetime(2026, 11, 29, 10, 20)),
+		):
+			self.assertEqual(traccar.import_trip_positions(trip.name)["imported"], 1)
+			self.assertIn("from=2026-11-29T10%3A10%3A00Z", request.call_args.args[1])
+			self.assertEqual(set(stored), {"2", "3"})
+			self.assertEqual(traccar.import_trip_positions(trip.name, reconcile=True)["imported"], 1)
+			self.assertEqual(set(stored), {"1", "2", "3"})
+			trip.status = "Delivered"
+			trip.completion_time = datetime(2026, 11, 29, 10, 20)
+			self.assertEqual(traccar.import_trip_positions(trip.name, full=True)["imported"], 0)
+			self.assertEqual(set(stored), {"1", "2", "3"})
+
+	def test_departure_capture_and_device_replacement_preserve_intervals(self):
+		start = datetime(2026, 11, 29, 10)
+		replacement = datetime(2026, 11, 29, 11)
+		delivered = datetime(2026, 11, 29, 12)
+		trip = frappe._dict(name="TRIP-1", company="Company A")
+		rows = []
+
+		def new_doc(values):
+			def insert(**kwargs):
+				rows.append(frappe._dict(values, name=str(len(rows) + 1), assigned_to=None))
+
+			return Mock(insert=insert)
+
+		def end_assignment(doctype, name, field, value):
+			rows[int(name) - 1][field] = value
+
+		with (
+			patch.object(traccar, "_open_trip_devices", side_effect=lambda trip: [row for row in rows if not row.assigned_to]),
+			patch.object(frappe, "get_doc", side_effect=new_doc),
+			patch.object(frappe.db, "set_value", side_effect=end_assignment),
+			patch.object(traccar, "_current_trip_devices", return_value={"Driver": ("DRV-1", "42"), "Vehicle": ("VEH-1", "77")}),
+		):
+			traccar.capture_trip_devices(trip, start)
+			traccar.capture_trip_devices(trip, replacement, devices={"Vehicle": ("VEH-1", "88")})
+			traccar.capture_trip_devices(trip, replacement, devices={"Vehicle": ("VEH-1", "88")})
+			traccar.capture_trip_devices(trip, delivered, close=True)
+		self.assertEqual([(row.traccar_device_id, row.assigned_from, row.assigned_to) for row in rows],
+			[("42", start, delivered), ("77", start, replacement), ("88", replacement, delivered)])
