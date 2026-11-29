@@ -2,7 +2,7 @@ from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 from goods_transport.goods_transport.services.traccar import GPS_MODELS as GPS_MODEL_CATALOG
 
-GPS_MODELS = "\n".join(GPS_MODEL_CATALOG)
+GPS_MODELS = "\n".join(("", *GPS_MODEL_CATALOG))
 
 
 def execute():
