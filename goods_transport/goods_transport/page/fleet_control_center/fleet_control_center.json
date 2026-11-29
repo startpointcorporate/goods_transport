@@ -1,0 +1,9 @@
+{
+ "doctype": "Page",
+ "module": "Goods Transport",
+ "name": "fleet-control-center",
+ "page_name": "fleet-control-center",
+ "standard": "Yes",
+ "title": "Fleet Control Center",
+ "roles": []
+}

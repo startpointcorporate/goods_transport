@@ -59,7 +59,8 @@ class TestTraccar(TestCase):
 			patch.object(traccar.frappe.db, "set_value") as set_value,
 		):
 			traccar.provision_driver(frappe._dict(name=driver.name))
-		unique_id = f"Client-A-{traccar.hashlib.sha256(b'Client A').hexdigest()[:12]}:DRV-1-{traccar.hashlib.sha256(b'DRV 1').hexdigest()[:12]}"
+		identity = traccar.json.dumps([frappe.local.site, "Client A", "DRV 1"], separators=(",", ":"))
+		unique_id = "driver:" + traccar.hashlib.sha256(identity.encode()).hexdigest()
 		request.assert_called_once_with("GET", "/api/devices?" + traccar.urlencode({"uniqueId": unique_id}))
 		set_value.assert_called_once_with("Driver", "DRV 1", {"traccar_device_id": "42", "traccar_unique_id": unique_id}, update_modified=False)
 
@@ -245,6 +246,53 @@ class TestTraccar(TestCase):
 			self.assertFalse(traccar._device_belongs_to_vehicle({"attributes": attrs}, "VEH-1", "Company A"))
 			attrs["site_id"] = "site-a.local"
 			self.assertTrue(traccar._device_belongs_to_vehicle({"attributes": attrs}, "VEH-1", "Company A"))
+
+	def test_fleet_control_returns_two_one_or_no_owned_sources(self):
+		trips = [
+			frappe._dict(name="TRIP-2", company="Company A", status="In Transit", vehicle="VEH-2", driver="DRV-2", departure_time=datetime(2026, 11, 29, 10)),
+			frappe._dict(name="TRIP-1", company="Company A", status="In Transit", vehicle="VEH-1", driver="DRV-1", departure_time=datetime(2026, 11, 29, 10)),
+			frappe._dict(name="TRIP-0", company="Company A", status="In Transit", vehicle="VEH-0", driver="DRV-0", departure_time=datetime(2026, 11, 29, 10)),
+		]
+		for trip in trips:
+			trip.update(vehicle_license_plate=None, driver_name=None, origin="A", destination="B")
+		device_rows = {
+			"42": {"id": 42, "attributes": {"tenant_id": "Company A", "driver_id": "DRV-2", "site_id": "site.local"}},
+			"77": {"id": 77, "attributes": {"tenant_id": "Company A", "site_id": "site.local", "vehicle_id": "VEH-2"}},
+			"43": {"id": 43, "attributes": {"tenant_id": "Company A", "driver_id": "DRV-1", "site_id": "site.local"}},
+			"78": {"id": 78, "attributes": {"tenant_id": "Other", "site_id": "site.local", "vehicle_id": "VEH-1"}},
+			"44": {"id": 44, "attributes": {"tenant_id": "Company A", "driver_id": "DRV-0", "site_id": "foreign.local"}},
+		}
+		positions = {device_id: {"fixTime": "2026-11-29T10:30:00Z", "latitude": 1, "longitude": 2} for device_id in device_rows}
+
+		def driver(name):
+			index = name[-1]
+			return frappe._dict(traccar_device_id={"2": "42", "1": "43", "0": "44"}[index]), frappe._dict(company="Company A")
+
+		def vehicle(name):
+			index = name[-1]
+			return frappe._dict(name=name, company="Company A", traccar_device_id={"2": "77", "1": "78", "0": ""}[index])
+
+		with (
+			patch.object(frappe, "get_list", return_value=trips),
+			patch.object(traccar, "_driver_context", side_effect=driver),
+			patch.object(traccar, "_vehicle_context", side_effect=vehicle),
+			patch.object(frappe, "has_permission", return_value=True),
+			patch.object(traccar, "get_user_permissions", return_value={}),
+			patch.object(traccar, "_request", side_effect=lambda method, path: [device_rows[path.split("=")[1]]]),
+			patch.object(traccar, "_latest_position", side_effect=lambda device, *args: positions[device]) as latest,
+			patch.object(traccar, "_trip_customer", return_value=None),
+			patch.object(traccar, "now_datetime", return_value=datetime(2026, 11, 29, 11)),
+			patch.object(traccar, "get_system_timezone", return_value="UTC"),
+			patch.object(frappe.local, "site", "site.local"),
+		):
+			rows = traccar.fleet_control_data()["missions"]
+		self.assertEqual({call.args[0] for call in latest.call_args_list}, {"42", "77", "43"})
+		self.assertIsNotNone(rows[0]["driver_position"])
+		self.assertIsNotNone(rows[0]["vehicle_position"])
+		self.assertIsNotNone(rows[1]["driver_position"])
+		self.assertIsNone(rows[1]["vehicle_position"])
+		self.assertIsNone(rows[2]["driver_position"])
+		self.assertIsNone(rows[2]["vehicle_position"])
 
 	def test_history_reconciliation_restores_late_positions_without_deleting_history(self):
 		trip = frappe._dict(name="TRIP-1", status="In Transit", company="Company A",

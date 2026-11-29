@@ -25,3 +25,4 @@ goods_transport.patches.v1_3.refresh_trip_cargo_load
 goods_transport.setup.install_traccar_fields
 goods_transport.patches.v1_3.add_trip_gps_unique_index
 goods_transport.setup.install_traccar_fields # KON-126 Vehicle and Transport Trip GPS fields
+goods_transport.patches.v1_0.install_workspace # KON-127 Fleet Control Center link

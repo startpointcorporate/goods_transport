@@ -18,3 +18,15 @@ goods_transport.map_surface.create = function (container, onTileError) {
 goods_transport.map_surface.path = function (map, coordinates, style) {
 	return L.polyline(coordinates.map(([lon, lat]) => [lat, lon]), style).addTo(map);
 };
+
+goods_transport.map_surface.liveMarker = function (map, source, position, name) {
+	if (!position) return null;
+	const symbol = source === "driver" ? "👤" : "🚚";
+	const label = [source === "driver" ? __("Driver") : __("Vehicle"), name,
+		frappe.datetime.str_to_user(position.fixTime)].filter(Boolean).join(" · ");
+	const popup = document.createElement("span");
+	popup.textContent = label;
+	return L.marker([position.latitude, position.longitude], {
+		title: label, icon: L.divIcon({ className: "goods-transport-live-gps", html: symbol, iconSize: [32, 32] }),
+	}).bindPopup(popup).addTo(map);
+};
