@@ -37,7 +37,7 @@ class FleetControl {
 			if (!this.active) return;
 			await this.render(data);
 			if (!this.active) return;
-			this.status.text(__("Updated {0}", [frappe.datetime.str_to_user(data.refreshed_at)]));
+			this.status.text(__("Updated {0}", [goods_transport.map_surface.liveTimestamp(data.refreshed_at)]));
 		} catch {
 			this.status.text(__("Fleet positions could not be refreshed."));
 		} finally {
@@ -47,10 +47,12 @@ class FleetControl {
 
 	position(row, source) {
 		const value = row[source + "_position"];
-		return value ? [value.latitude, value.longitude, frappe.datetime.str_to_user(value.fixTime)].join(" · ") : __("Unavailable");
+		return value ? [value.latitude, value.longitude, goods_transport.map_surface.liveTimestamp(value.fixTime)].join(" · ") : __("Unavailable");
 	}
 
 	async render(data) {
+		await frappe.require(["leaflet.bundle.js", "leaflet.bundle.css", "/assets/goods_transport/js/map_surface.js"]);
+		if (!this.active) return;
 		const headings = ["Mission", "Customer", "Vehicle", "Driver", "Origin", "Destination", "Status", "Driver position", "Vehicle position"];
 		const table = $("<table>").addClass("table table-bordered table-hover");
 		$("<thead>").append($("<tr>").append(headings.map(label => $("<th>").text(__(label))))).appendTo(table);
@@ -61,8 +63,6 @@ class FleetControl {
 			line.css("cursor", "pointer").on("click", () => frappe.set_route("Form", "Transport Trip", row.name));
 		}
 		this.table.empty().append(table);
-		await frappe.require(["leaflet.bundle.js", "leaflet.bundle.css", "/assets/goods_transport/js/map_surface.js"]);
-		if (!this.active) return;
 		if (this.map) this.map.remove();
 		this.map = goods_transport.map_surface.create(this.canvas[0]);
 		const markers = [];

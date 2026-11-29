@@ -19,11 +19,19 @@ goods_transport.map_surface.path = function (map, coordinates, style) {
 	return L.polyline(coordinates.map(([lon, lat]) => [lat, lon]), style).addTo(map);
 };
 
+goods_transport.map_surface.liveTimestamp = function (value) {
+	const timestamp = new Date(value);
+	if (!value || Number.isNaN(timestamp.getTime())) return "";
+	return new Intl.DateTimeFormat(undefined, {
+		dateStyle: "short", timeStyle: "medium", timeZone: frappe.boot.time_zone?.user || undefined,
+	}).format(timestamp);
+};
+
 goods_transport.map_surface.liveMarker = function (map, source, position, name) {
 	if (!position) return null;
 	const symbol = source === "driver" ? "👤" : "🚚";
 	const label = [source === "driver" ? __("Driver") : __("Vehicle"), name,
-		frappe.datetime.str_to_user(position.fixTime)].filter(Boolean).join(" · ");
+		goods_transport.map_surface.liveTimestamp(position.fixTime)].filter(Boolean).join(" · ");
 	const popup = document.createElement("span");
 	popup.textContent = label;
 	return L.marker([position.latitude, position.longitude], {
