@@ -184,3 +184,16 @@ class TestTraccar(TestCase):
 		):
 			self.assertEqual(traccar.last_position("DRV-1"), {"active": True, "trip": "TRIP-1", "position": None})
 		request.assert_not_called()
+
+
+	def test_driver_access_uses_current_user_company_permissions(self):
+		with (
+			patch.object(traccar.frappe, "has_permission", return_value=True),
+			patch.object(traccar, "get_user_permissions", autospec=True, return_value={
+				"Company": [{"doc": "Client A", "applicable_for": "Driver"}],
+			}) as permissions,
+		):
+			traccar._assert_driver_access("DRV-1", "Client A")
+			permissions.assert_called_once_with(frappe.session.user)
+			with self.assertRaises(frappe.PermissionError):
+				traccar._assert_driver_access("DRV-2", "Client B")

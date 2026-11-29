@@ -267,7 +267,7 @@ def ingest_position(trip: str, latitude, longitude, authorization: str, accuracy
 def _assert_driver_access(driver, company):
 	if not frappe.has_permission("Driver", "read", driver):
 		frappe.throw(_("Not permitted."), frappe.PermissionError)
-	allowed = {row["doc"] for row in get_user_permissions().get("Company", ()) if row.get("applicable_for") in (None, "", "Driver")}
+	allowed = {row["doc"] for row in get_user_permissions(frappe.session.user).get("Company", ()) if row.get("applicable_for") in (None, "", "Driver")}
 	if allowed and company not in allowed:
 		frappe.throw(_("Not permitted."), frappe.PermissionError)
 
