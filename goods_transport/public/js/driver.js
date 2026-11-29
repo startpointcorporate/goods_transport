@@ -17,5 +17,11 @@ frappe.ui.form.on("Driver", {
 		frm.add_custom_button(__("Advance Recovery Status"), () => {
 			frappe.set_route("query-report", "Driver Advance Recovery Status", { driver: frm.doc.name });
 		}, __("View"));
+
+		if (frm.doc.traccar_device_id) {
+			frm.add_custom_button(__("Live GPS"), async () => {
+				await goods_transport_gps.show_last_position({ driver: frm.doc.name });
+			}, __("View"));
+		}
 	},
 });

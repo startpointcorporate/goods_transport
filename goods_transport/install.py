@@ -5,11 +5,13 @@ the workspace it attaches visibility to), then the driver-payroll layer,
 which needs HRMS (Salary Component, Salary Structure) to be present.
 """
 
+from goods_transport.patches.v1_3.add_trip_gps_unique_index import execute as add_trip_gps_unique_index
 from goods_transport.setup.install_accounting_dimensions import install_transport_accounting_dimensions
 from goods_transport.setup.install_custom_fields import install_transport_custom_fields
 from goods_transport.setup.install_dashboard import install_transport_dashboard
 from goods_transport.setup.install_fleet_maintenance_fields import execute as install_fleet_maintenance_fields
 from goods_transport.setup.install_trip_inspection_fields import execute as install_trip_inspection_fields
+from goods_transport.setup.install_traccar_fields import execute as install_traccar_fields
 from goods_transport.setup.install_fuel_fields import execute as install_fuel_fields
 from goods_transport.setup.install_fleet_driver import execute as install_fleet_driver
 from goods_transport.setup.install_masters import install_transport_masters
@@ -32,6 +34,8 @@ def after_install():
 	install_fuel_fields()
 	install_fleet_maintenance_fields()
 	install_trip_inspection_fields()
+	install_traccar_fields()
+	add_trip_gps_unique_index()
 	install_all_print_formats()
 	install_transport_accounting_dimensions()
 	install_transport_dashboard()

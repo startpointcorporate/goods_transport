@@ -1,5 +1,26 @@
 # Fleet Driver dans Frappe HR Mobile
 
+## GPS Traccar pendant la mission
+
+Configurer côté serveur `goods_transport_traccar_url`, `goods_transport_traccar_user` et
+`goods_transport_traccar_password` pour l'API REST, ainsi que l'URL interne distincte
+`goods_transport_traccar_osmand_url` pour l'ingestion (port 5055 par défaut si omis).
+Cette URL doit être joignable depuis Frappe; cette modification ne l'expose pas publiquement.
+Les identifiants REST ne sont jamais transmis au service OsmAnd. Les secrets restent dans Frappe. Un appareil `person`
+est provisionné automatiquement pour chaque Driver actif relié à un Employee actif dont
+l’utilisateur possède le rôle Fleet Driver. Son identifiant est `<société>:<Driver>` et ses
+attributs portent `tenant_id`, `driver_id` et `source=smartphone`.
+
+La PWA demande la géolocalisation uniquement aux statuts `In Transit`, `Arrived` et
+`Unloading`, avec une autorisation serveur courte configurable par
+`goods_transport_gps_authorization_seconds` (300 secondes par défaut, bornée entre 60 et
+3600 secondes). Elle ne peut renouveler cette autorisation qu'en ligne et s'arrête à son
+expiration, même si le téléphone reste hors ligne. Les positions hors ligne sont chiffrées
+avec le coffre Fleet; le serveur n'accepte que celles capturées pendant la fenêtre signée et
+si la mission est toujours active. Une clôture distante ne peut pas être connue
+instantanément par un téléphone hors réseau; la durée du bail borne ce délai. Le navigateur
+peut suspendre la PWA en arrière-plan : le suivi écran verrouillé n’est donc pas garanti.
+
 Sur une copie de build jetable de HRMS 16.53.2, appliquer l’intégration avant de compiler le frontend.
 
 ```sh

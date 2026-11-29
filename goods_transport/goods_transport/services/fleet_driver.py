@@ -126,13 +126,17 @@ def _project_trip(trip, assignment):
 		row.delivery_state == "complete" or (not row.proof and not row.pod_required)
 		for row in deliveries
 	) and not frappe.db.exists("Bilty", {"transport_trip": trip.name, "docstatus": 0})
-	return {
+	result = {
 		**result, "locations": locations, "fuel_stops": stops, "authorizations": authorizations,
 		"deliveries": deliveries, "can_finish_deliveries": can_finish_deliveries,
 		"inspection_configured": bool(controls), "departure_inspected": inspected("Departure"),
 		"return_inspected": inspected("Return"), "inspection_controls": controls,
 		"driver_finished": bool(trip.status == "Delivered" and _field_event_exists(trip, "finished", assignment["driver"])),
 	}
+	if trip.status in ("In Transit", "Arrived", "Unloading"):
+		from .traccar import gps_authorization
+		result["gps_authorization"] = gps_authorization(trip.name, assignment["driver"])
+	return result
 
 
 @frappe.whitelist(methods=["GET"])

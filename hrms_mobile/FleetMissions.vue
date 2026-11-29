@@ -3,6 +3,7 @@
 		<ion-header><ion-toolbar><ion-title>{{ labels.trips }}</ion-title></ion-toolbar></ion-header>
 		<ion-content>
 			<div class="flex flex-col gap-4 p-4 pb-16">
+				<p v-if="gpsTracking" class="rounded border border-green-700 p-2 text-green-800" role="status">{{ labels.gps }}</p>
 				<nav class="flex flex-wrap gap-2" :aria-label="labels.trips">
 					<button class="fleet-button" :disabled="busy" @click="openMission(primaryMission(trips))">{{ french ? "Ma mission" : "My mission" }}</button>
 					<button class="fleet-button" :disabled="busy" @click="openMission(null)">{{ labels.trips }}</button>
@@ -125,6 +126,7 @@ import { purgeFleetSnapshot, readFleetSnapshot, saveFleetSnapshot } from "./offl
 import { nextStep, primaryMission } from "./missionFlow.mjs"
 import { discardFleetOperation, enqueueFleetOperation, outboxChangeKey, readFleetOutbox, retryFleetOperation, syncFleetOutbox } from "./fleetOutbox"
 import { getFleetData } from "./fleetApi"
+import { authorizationExpired, flushFleetGps, gpsActiveStatuses, stopFleetGps, syncFleetGps } from "./fleetGps"
 import { fleetVaultUnlocked, unlockFleetVault, vaultSessionKey } from "./fleetVault"
 import FleetInspection from "./FleetInspection.vue"
 import FleetOperations from "./FleetOperations.vue"
@@ -144,6 +146,7 @@ const labels = french ? {
 	road: "Feuille de route", fuelStops: "Arrêts carburant", navigate: "Ouvrir la navigation", fuel: "Autorisations de carburant",
 	offline: "Hors ligne. Vous pouvez préparer des brouillons.", synced: "Dernière synchronisation",
 	noFuel: "Aucune autorisation de carburant.", unavailable: "Les missions sont indisponibles.",
+	gps: "GPS actif pendant la mission. Le suivi en arrière-plan dépend du navigateur et n’est pas garanti écran verrouillé.",
 } : {
 	trips: "My trips", hr: "HR home", loading: "Loading trips…", filter: "Filter trips",
 	all: "All", upcoming: "Upcoming", active: "In progress", finished: "Completed",
@@ -151,6 +154,7 @@ const labels = french ? {
 	navigate: "Open navigation", fuel: "Fuel authorizations", noFuel: "No fuel authorizations.",
 	offline: "Offline. You can prepare drafts.", synced: "Last sync",
 	unavailable: "Trips are unavailable.",
+	gps: "GPS is active for this trip. Background tracking depends on the browser and is not guaranteed while the screen is locked.",
 }
 
 const actionLabels = french ? {
@@ -285,6 +289,7 @@ function recordEvent(event) {
 }
 
 const trips = ref([])
+const gpsTracking = computed(() => trips.value.some(trip => gpsActiveStatuses.has(trip.status) && !authorizationExpired(trip.gps_authorization)))
 const selected = ref(null)
 const loading = ref(true)
 const lastSync = ref("")
@@ -300,6 +305,8 @@ const visibleTrips = computed(() => trips.value.filter(trip => {
 
 function showSnapshot(snapshot) {
 	trips.value = snapshot?.trips || []
+	syncFleetGps(trips.value)
+	if (navigator.onLine) void flushFleetGps(new Set(trips.value.filter(trip => gpsActiveStatuses.has(trip.status)).map(trip => trip.name)))
 	selected.value = trips.value.find(trip => trip.name === selected.value?.name) || null
 	if (initial && snapshot) {
 		selected.value = primaryMission(trips.value)
@@ -399,12 +406,15 @@ onMounted(() => {
 	window.addEventListener("focus", reconnect)
 	retryTimer = window.setInterval(() => {
 		if (navigator.onLine && !offlineShell && outbox.value.some(entry => entry.status === "pending")) void syncOutbox()
+		else if (navigator.onLine && !offlineShell && trips.value.some(trip => gpsActiveStatuses.has(trip.status)
+			&& Date.parse(trip.gps_authorization?.expires_at || "") - Date.now() < 90000)) void refresh()
 	}, 15000)
 	void refresh().then(() => loadOutbox().catch(() => {})).then(() => {
 		if (!offline.value && outbox.value.some(entry => entry.status === "pending")) return syncOutbox()
 	})
 })
 onUnmounted(() => {
+	stopFleetGps()
 	request++
 	outboxRead++
 	window.clearInterval(retryTimer)

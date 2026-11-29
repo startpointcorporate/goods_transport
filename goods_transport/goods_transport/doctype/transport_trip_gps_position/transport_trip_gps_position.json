@@ -1,0 +1,23 @@
+{
+ "actions": [], "allow_rename": 0, "creation": "2026-11-29 00:00:00.000000", "doctype": "DocType",
+ "engine": "InnoDB", "field_order": ["transport_trip", "company", "source", "driver", "vehicle", "traccar_device_id", "traccar_position_id", "fix_time", "latitude", "longitude", "speed", "accuracy", "metadata"],
+ "fields": [
+  {"fieldname":"transport_trip","fieldtype":"Link","label":"Transport Trip","options":"Transport Trip","reqd":1,"in_list_view":1},
+  {"fieldname":"company","fieldtype":"Link","label":"Company","options":"Company","reqd":1},
+  {"fieldname":"source","fieldtype":"Select","label":"Source","options":"Driver\nVehicle","reqd":1,"in_list_view":1},
+  {"fieldname":"driver","fieldtype":"Link","label":"Driver","options":"Driver"},
+  {"fieldname":"vehicle","fieldtype":"Link","label":"Vehicle","options":"Vehicle"},
+  {"fieldname":"traccar_device_id","fieldtype":"Data","label":"Traccar Device ID","reqd":1},
+  {"fieldname":"traccar_position_id","fieldtype":"Data","label":"Traccar Position ID","reqd":1,"in_list_view":1},
+  {"fieldname":"fix_time","fieldtype":"Datetime","label":"Fix Time","reqd":1,"in_list_view":1},
+  {"fieldname":"latitude","fieldtype":"Float","label":"Latitude","precision":"8","reqd":1},
+  {"fieldname":"longitude","fieldtype":"Float","label":"Longitude","precision":"8","reqd":1},
+  {"fieldname":"speed","fieldtype":"Float","label":"Speed"},
+  {"fieldname":"accuracy","fieldtype":"Float","label":"Accuracy"},
+  {"fieldname":"metadata","fieldtype":"JSON","label":"Metadata","read_only":1}
+ ],
+ "index_web_pages_for_search": 0, "is_submittable": 0, "links": [], "modified": "2026-11-29 00:00:00.000000", "modified_by": "Administrator",
+ "module": "Goods Transport", "name": "Transport Trip GPS Position", "naming_rule": "Random", "owner": "Administrator",
+ "permissions": [{"role":"System Manager","read":1,"write":0,"create":0,"delete":0},{"role":"Transport User","read":1,"write":0,"create":0,"delete":0}],
+ "sort_field": "fix_time", "sort_order": "DESC", "states": [], "track_changes": 0
+}
