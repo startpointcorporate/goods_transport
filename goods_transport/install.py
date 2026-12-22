@@ -8,6 +8,7 @@ which needs HRMS (Salary Component, Salary Structure) to be present.
 from goods_transport.patches.v1_3.add_trip_gps_unique_index import execute as add_trip_gps_unique_index
 from goods_transport.setup.install_accounting_dimensions import install_transport_accounting_dimensions
 from goods_transport.setup.install_custom_fields import install_transport_custom_fields
+from goods_transport.setup.install_driver_documents import execute as install_driver_documents
 from goods_transport.setup.install_dashboard import install_transport_dashboard
 from goods_transport.setup.install_fleet_maintenance_fields import execute as install_fleet_maintenance_fields
 from goods_transport.setup.install_trip_inspection_fields import execute as install_trip_inspection_fields
@@ -31,6 +32,7 @@ from goods_transport.setup.install_workspace import install_goods_transport_work
 def after_install():
 	install_transport_masters()
 	install_transport_custom_fields()
+	install_driver_documents()
 	install_fuel_fields()
 	install_fleet_maintenance_fields()
 	install_trip_inspection_fields()

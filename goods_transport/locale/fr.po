@@ -3010,3 +3010,24 @@ msgstr "Renseignez le niveau de carburant au départ pour planifier le ravitaill
 
 msgid "Cargo volume is unknown. Volumetric compliance has not been verified."
 msgstr "Volume de marchandise inconnu. La conformité volumétrique n’a pas été vérifiée."
+
+msgid "Driving License Copy"
+msgstr "Copie du permis de conduire"
+
+msgid "National Identity Card"
+msgstr "Carte nationale d’identité"
+
+msgid "National ID Number"
+msgstr "Numéro de CNI"
+
+msgid "National ID Issue Date"
+msgstr "Date de délivrance de la CNI"
+
+msgid "National ID Expiry Date"
+msgstr "Date d’expiration de la CNI"
+
+msgid "National ID Copy"
+msgstr "Copie de la CNI"
+
+msgid "Driver documents must be private files."
+msgstr "Les documents du chauffeur doivent être des fichiers privés."
