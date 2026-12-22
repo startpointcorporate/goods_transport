@@ -46,11 +46,16 @@ permission_query_conditions = {
 	"File": inspection_service + ".file_permission_query",
 }
 
+driver_documents = "goods_transport.goods_transport.services.driver_documents"
+
 doc_events = {
-	"Driver": {"on_update": "goods_transport.goods_transport.services.traccar.schedule_driver_provisioning"},
+	"Driver": {
+		"validate": driver_documents + ".validate_driver",
+		"on_update": "goods_transport.goods_transport.services.traccar.schedule_driver_provisioning",
+	},
 	"File": {
-		"before_insert": inspection_service + ".protect_file",
-		"before_validate": inspection_service + ".protect_file",
+		"before_insert": [inspection_service + ".protect_file", driver_documents + ".validate_file"],
+		"before_validate": [inspection_service + ".protect_file", driver_documents + ".validate_file"],
 		"validate": inspection_service + ".protect_file",
 		"on_trash": inspection_service + ".protect_file",
 	},
